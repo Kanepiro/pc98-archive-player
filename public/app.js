@@ -1,3 +1,5 @@
+import {ensureSmallAtlas} from './tsl-mode4-small.js';
+import {ensureShiftAtlas,shiftPixelCoverage} from './tsl-shift-grid.js';
 import {ensureHalftoneAtlas} from './tsl-halftone-raster.js';
 import {formatSeconds} from './tsl-time.js';
 import {ensureMode4Atlas as ensure60,mode4Cell,isMode4Grid} from './tsl-mode4.js';
@@ -12,12 +14,15 @@ import {exportTslInWorker} from './tsl-export-controller.js';
 const $=id=>document.getElementById(id),canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false});
 let current=null,session=null,serial=0,loadSerial=0,frameRequest=0,installPrompt=null,swRegistration=null;
 let exportController=null, exportDownloadUrl=null;
-const events=[],metrics={version:'0.3.48',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
+const events=[],metrics={version:'0.3.49',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
 function log(type,detail={}){events.push({time:new Date().toISOString(),type,...detail});if(events.length>120)events.shift();}
 function status(s){$('status').textContent=s;}
-function clock(t){metrics.seconds=t;$('clock').textContent=formatSeconds(t);}
+let seekStart=0;
+function clock(t){metrics.seconds=t;if(current?.kind==='TSL')$('tsl-seek').value=t;$('clock').textContent=formatSeconds(t);}
 function buttons(running=false){
  const busy=!!exportController;
+ $('tsl-seek-label').hidden=current?.kind!=='TSL';
+ $('tsl-seek').disabled=busy;
  $('tab-converter').disabled=busy;
  $('tab-player').disabled=busy;
  $('play').disabled=!current||current.kind==='MAG'||running||busy;
@@ -41,8 +46,8 @@ function recolorTsl(){
   return;
  }
  try{
-  const seconds=session?.kind==='TSL'?Math.max(0,(performance.now()-session.started)/1000):metrics.seconds;
-  const frame=tslFrameAt(current.data,Math.min(seconds,current.data.duration));
+  const seconds=session?.kind==='TSL'&&!session.waiting?Math.max(0,(performance.now()-session.started)/1000):metrics.seconds;
+  const frame=session?.waiting?session.last:tslFrameAt(current.data,Math.min(seconds,current.data.duration));
   drawTSL(canvas,current.data,frame,appearance);ratio(canvas.width,canvas.height);
   if(session?.kind==='TSL'){
    session.last=frame;
@@ -51,7 +56,11 @@ function recolorTsl(){
   // Read back a blank pixel in the last character cell to distinguish a
   // stale JavaScript bundle from a native canvas paint failure on Android.
   const actual=canvas.getContext('2d').getImageData(canvas.width-1,canvas.height-1,1,1).data;
-  const expected=[1,3,5].map(i=>parseInt(appearance.background.slice(i,i+2),16));
+  const coverage=current.data.shiftProfile?shiftPixelCoverage(current.data,frame,canvas.width-1,canvas.height-1):0;
+  const expected=[1,3,5].map(i=>{
+   const bg=parseInt(appearance.background.slice(i,i+2),16),fg=parseInt(appearance.foreground.slice(i,i+2),16);
+   return Math.round(bg+(fg-bg)*coverage);
+  });
   const matches=expected.every((channel,i)=>Math.abs(channel-actual[i])<=2);
   details.textContent=matches
    ?'反映済み：文字 '+appearance.foreground+' ／ 背景 '+appearance.background
@@ -78,7 +87,7 @@ function failure(e){
 }
 async function openFile(file){
  if(exportController)return;
- const id=++loadSerial;stop();current=null;buttons();status('読み込み中…');
+ const id=++loadSerial;stop();seekStart=0;current=null;buttons();status('読み込み中…');
  if(exportDownloadUrl)URL.revokeObjectURL(exportDownloadUrl);
  exportDownloadUrl=null;$('mp4-download').hidden=true;
  try{
@@ -92,8 +101,9 @@ async function openFile(file){
   let kind,data;
   if(head.startsWith('MAKI02  ')){kind='MAG';data=decodeMAG(bytes);}
   else if(ext==='MMS'){kind='MMS';}
-  else if(ext==='TSL'){kind='TSL';data=parseTSL(new TextDecoder('shift_jis').decode(bytes));await ensureTaslFont();if(data.halftoneProfile)await ensureHalftoneAtlas(data.native16);if(isMode4Grid(data))await ensure60(mode4Cell(data));if(data.mode4Cell120)await ensureMode4Atlas();for(const frame of data.frames)assertTaslGlyphs(frame);if(id!==loadSerial)return;}
+  else if(ext==='TSL'){kind='TSL';data=parseTSL(new TextDecoder('shift_jis').decode(bytes));await ensureTaslFont();if(data.halftoneProfile)await ensureHalftoneAtlas(data.native16);if(data.shiftProfile)await ensureShiftAtlas(data.mode4CellSize);else if(data.mode4CellSize===20)await ensureSmallAtlas(20);else if(isMode4Grid(data))await ensure60(mode4Cell(data));if(data.mode4Cell120)await ensureMode4Atlas();for(const frame of data.frames)assertTaslGlyphs(frame);if(id!==loadSerial)return;}
   else throw Error('MAG・TSL・MMSのいずれかを選んでください');
+  if(kind==='TSL')$('tsl-seek').max=data.duration;
   current={kind,data,bytes,name:file.name};Object.assign(metrics,{kind,filename:file.name,frames:0,seconds:0,underruns:0,gapSamples:0});
   $('empty').hidden=true;$('filename').textContent=file.name;$('kind').textContent=kind;$('keys').hidden=kind!=='MMS';
   $('volume').disabled=kind!=='MMS';$('loop').disabled=kind==='MAG';clock(0);
@@ -112,15 +122,19 @@ async function openFile(file){
 function finish(s){
  if(session!==s)return;
  cancelAnimationFrame(frameRequest);release(s);session=null;buttons(false);status('再生が終了しました');log('ended',{...metrics});
- if($('loop').checked&&!document.hidden)play();
+ if(($('loop').checked||current?.data?.scriptLoop)&&!document.hidden)play();
 }
 function tick(s){
  if(session!==s)return;
  if(s.kind==='TSL'){
-  const t=(performance.now()-s.started)/1000,at=Math.min(t,current.data.duration);clock(at);
-  const index=tslFrameAt(current.data,at),appearance=tslAppearance();
+  const t=(performance.now()-s.started)/1000;
+  const cue=current.data.waits[s.cue??0];
+  const waiting=cue&&cue.time<current.data.duration&&t>=cue.time;
+  const at=waiting?cue.time:Math.min(t,current.data.duration);clock(at);
+  const index=waiting?cue.frame:tslFrameAt(current.data,at),appearance=tslAppearance();
   const colors=appearance.foreground+'|'+appearance.background;
   if(index!==s.last||colors!==s.lastColors){drawTSL(canvas,current.data,index,appearance);ratio(canvas.width,canvas.height);s.last=index;s.lastColors=colors;metrics.frames++;}
+  if(waiting){s.waiting=true;$('play').disabled=false;s.cue=(s.cue??0)+1;status('キー入力待ち（スペースで先頭、Enterで続行）');return;}
   if(t>=current.data.duration){finish(s);return;}
  }else if(s.clock){
   const output=s.audio.getOutputTimestamp?.(),now=output?.contextTime>0?output.contextTime+Math.max(0,(performance.now()-output.performanceTime)/1000):s.audio.currentTime-(s.audio.baseLatency||0)-(s.audio.outputLatency||0);
@@ -133,10 +147,15 @@ function tick(s){
 }
 async function play(){
  if(!current||current.kind==='MAG')return;
- stop();const token=++serial,s=session={kind:current.kind,frames:[],started:performance.now(),last:-1};buttons(true);
+ const start=current.kind==='TSL'&&seekStart<current.data.duration?seekStart:0;
+ seekStart=0;
+ stop();const token=++serial,s=session={kind:current.kind,frames:[],started:performance.now()-start*1000,last:-1};buttons(true);
  Object.assign(metrics,{frames:0,seconds:0,underruns:0,gapSamples:0});clock(0);status('再生準備中…');
  try{
-  if(s.kind==='TSL'){status('再生中');tick(s);return;}
+  if(s.kind==='TSL'){
+   s.cue=start?current.data.waits.filter(c=>c.time<=start).length:0;
+   status('再生中');tick(s);return;
+  }
   if(!window.AudioWorkletNode)throw Error('このブラウザーはAudioWorkletに対応していません。Chromeで開いてください');
   s.audio=new AudioContext({latencyHint:'playback'});await s.audio.resume();
   await s.audio.audioWorklet.addModule('/pcm-worklet.js');if(token!==serial){release(s);return;}
@@ -162,7 +181,32 @@ async function play(){
 }
 $('open').onclick=$('open-empty').onclick=()=>$('file').click();
 $('file').onchange=()=>{const file=$('file').files[0];$('file').value='';if(file)openFile(file);};
-$('play').onclick=play;$('stop').onclick=()=>stop();
+$('tsl-seek').oninput=()=>{
+ if(current?.kind!=='TSL'||exportController)return;
+ const time=Number($('tsl-seek').value);
+ if(session?.kind==='TSL'){
+  cancelAnimationFrame(frameRequest);session.waiting=false;buttons(true);
+  session.cue=current.data.waits.filter(c=>c.time<=time).length;
+  session.started=performance.now()-time*1000;status('再生中');tick(session);
+ }else{
+  seekStart=time;clock(time);
+  drawTSL(canvas,current.data,tslFrameAt(current.data,time),tslAppearance());ratio(canvas.width,canvas.height);
+ }
+};
+function advanceTsl(){
+ if(session?.waiting){session.waiting=false;$('play').disabled=true;session.started=performance.now()-metrics.seconds*1000;status('再生中');tick(session);return;}
+ play();
+}
+window.addEventListener('keydown',event=>{
+ if(current?.kind!=='TSL'||$('panel-player').hidden||exportController||event.repeat||
+    ['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName))return;
+ if(event.key==='Escape'&&session){event.preventDefault();stop();return;}
+ if(session?.waiting||(!session&&metrics.seconds===current.data.duration&&current.data.waits.length)){
+  if(event.key===' '){event.preventDefault();play();}
+  else if(session?.waiting){event.preventDefault();advanceTsl();}
+ }
+});
+$('play').onclick=advanceTsl;$('stop').onclick=()=>stop();
 for(const id of ['tsl-text-color','tsl-bg-color']){
  const picker=$(id);
  // Android native color dialogs may commit on change rather than input.
