@@ -1,3 +1,4 @@
+import {READ_PROFILE20} from './mode4-read-profile20.js';
 import {MODE4_CHARS} from './mode4-palette60.js';
 import {SMALL_PROFILES} from './mode4-small-profiles.js';
 import {Grid60Converter,shapeDescriptor,gaussianFrame,gaussianHalfFrame,areaSample,selectMode4Glyphs,judgeMode4,validateGridFrame} from './tsl-mode4-grid60.js';
@@ -14,7 +15,7 @@ export function smallGrid(w,h,cell){
  return {width:columns*2,height,columns,mode4CellSize:cell,mode4Cell60:false,native16:false,sourceWidth:w,sourceHeight:h,pixelWidth:columns*cell,pixelHeight:height*cell};
 }
 export function validateSmallOffsets(lines,width,height,bytes,cell){
- const p=smallProfile(cell);validateGridFrame(lines,width,height);
+ const p=readProfile(cell);validateGridFrame(lines,width,height);
  if(!(bytes instanceof Uint8Array)||bytes.length!==width*height)throw Error('文字位置のサイズが不正です');
  for(let y=0;y<height;y++)for(let x=0,row=[...lines[y]];x<width/2;x++){
   const at=y*width+x*2,dx=bytes[at]-60,dy=bytes[at+1]-60,g=ids.get(row[x]);
@@ -35,9 +36,10 @@ export function parseSmallPositions(header,frames,width,height,cell){
  }
  return out;
 }
-function state(cell){smallProfile(cell);if(!cache.has(cell))cache.set(cell,{masks:null,promise:null,atlas:null,tints:new Map()});return cache.get(cell);}
+function readProfile(cell){return cell===20?READ_PROFILE20:smallProfile(cell);}
+function state(cell){readProfile(cell);if(!cache.has(cell))cache.set(cell,{masks:null,promise:null,atlas:null,tints:new Map()});return cache.get(cell);}
 export function ensureSmallAtlas(cell){
- const s=state(cell),p=smallProfile(cell);
+ const s=state(cell),p=readProfile(cell);
  return s.promise??=(async()=>{
   const r=await fetch(new URL('./mode4-atlas'+cell+'.bin',import.meta.url));if(!r.ok)throw Error('字形を読み込めません');
   const bytes=new Uint8Array(await r.arrayBuffer()),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');
