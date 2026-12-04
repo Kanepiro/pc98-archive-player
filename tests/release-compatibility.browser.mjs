@@ -28,7 +28,14 @@ try{
   await context.setOffline(true);
   await page.reload();
   assert.ok(await page.evaluate(()=>navigator.serviceWorker.controller&&matchMedia('(display-mode: standalone)').matches));
- }else{page=await context.newPage();await page.goto(PLAYER_URL);}
+ }else{
+  page=await context.newPage();await page.goto(PLAYER_URL);
+  if(process.env.TSL_OFFLINE==='1'){
+   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+   await context.setOffline(true);await page.reload();
+   assert.ok(await page.evaluate(()=>!navigator.onLine&&!!navigator.serviceWorker.controller));
+  }
+ }
  await page.bringToFront();await page.waitForFunction(()=>!!window.playerDiagnostics);
  await page.clock.install({time:new Date('2031-01-01T00:00:00Z')});await page.clock.pauseAt(new Date('2031-01-01T00:01:00Z'));
  for(const item of selected){

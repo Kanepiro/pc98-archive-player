@@ -1,9 +1,11 @@
+import {paintGrid,isContourMode} from './paint-format.js';
+import {ensureShiftAtlas} from './tsl-shift-grid.js';
 // Bounded two-stage visibility analysis for public Windows and Web/PWA. No uploads, saved frames,
 // per-frame setting changes, or changes to ordinary conversion algorithms.
 import {fitRect,pc98SourceDrawRect,pc98GridFromPixels} from './tsl-converter-core.js';
 import {mode4Grid} from './tsl-mode4.js';
 import {AUTO_LIMITS,sampleSource,detectActiveBounds,frameStats,shortlist,selectScenes,chooseResult,neutralTone} from './tsl-auto-visibility.js';
-const MODES=new Set(['legacy','halftone','quality','artisan']);
+const MODES=new Set(['legacy','halftone','quality','artisan','paint']);
 const POSITIONS=[.08,.2,.32,.44,.56,.68,.8,.92];
 function aborted(signal){if(signal?.aborted)throw new DOMException('解析を中止しました','AbortError');}
 function waitVideoEvent(video,event,action,signal,timeout=25000){
@@ -49,10 +51,10 @@ export function suggestToneSettings(frames,{mode='halftone'}={}){
 export function analysisGeometry(vw,vh,input){
  const {mode,sourceGrid=false,fit='cover',positionX=.5,positionY=.5,outputWidth,outputHeight,mode4CellSize=60}=input;
  let {width,height}=input;
- if(mode==='artisan')({width,height}=mode4Grid(outputWidth||vw,outputHeight||vh,mode4CellSize));
+ if(isContourMode(mode))({width,height}=(mode==='paint'?paintGrid:mode4Grid)(outputWidth||vw,outputHeight||vh,mode4CellSize));
  else if(sourceGrid)({width,height}=pc98GridFromPixels(vw,vh));
- const sample=mode==='quality'?6:4,pw=mode==='artisan'?width*mode4CellSize/2:width*sample,ph=mode==='artisan'?height*mode4CellSize:height*sample;
- const rect=mode==='artisan'&&outputWidth?fitRect(vw,vh,pw,ph,1,fit,positionX,positionY):mode==='artisan'?{x:Math.floor((pw-vw)/2),y:Math.floor((ph-vh)/2),width:vw,height:vh}:sourceGrid?pc98SourceDrawRect(vw,vh,pw,ph,positionX,positionY):fitRect(vw,vh,pw,ph,.5,fit,positionX,positionY);
+ const sample=mode==='quality'?6:4,pw=isContourMode(mode)?width*mode4CellSize/2:width*sample,ph=isContourMode(mode)?height*mode4CellSize:height*sample;
+ const rect=isContourMode(mode)&&outputWidth?fitRect(vw,vh,pw,ph,1,fit,positionX,positionY):isContourMode(mode)?{x:Math.floor((pw-vw)/2),y:Math.floor((ph-vh)/2),width:vw,height:vh}:sourceGrid?pc98SourceDrawRect(vw,vh,pw,ph,positionX,positionY):fitRect(vw,vh,pw,ph,.5,fit,positionX,positionY);
  return {width,height,sample,pw,ph,rect};
 }
 export async function analyzeVideoTone(file,{
@@ -62,25 +64,30 @@ export async function analyzeVideoTone(file,{
  aborted(signal);const started=performance.now();
  if(!MODES.has(mode))throw Error('変換方式が不正です');
  if(!file||file.size<=0||file.size>2*1024**3)throw Error('動画ファイルは2GB以内にしてください');
- if(!Number.isInteger(width)||width<(mode==='artisan'?2:4)||width>(mode==='artisan'?512:480)||!Number.isInteger(height)||height<(mode==='artisan'?1:4)||height>(mode==='artisan'?256:240))throw Error('文字数が不正です');
+ if(!Number.isInteger(width)||width<(isContourMode(mode)?2:4)||width>(isContourMode(mode)?512:480)||!Number.isInteger(height)||height<(isContourMode(mode)?1:4)||height>(isContourMode(mode)?256:240))throw Error('文字数が不正です');
  if(!['cover','contain'].includes(fit)||![positionX,positionY].every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw Error('切り抜き設定が不正です');
  if(!Number.isFinite(edge)||edge<0||edge>1)throw Error('輪郭補助が不正です');
  if((outputWidth!==undefined||outputHeight!==undefined)&&(!Number.isInteger(outputWidth)||!Number.isInteger(outputHeight)||outputWidth<1||outputHeight<1||outputWidth*outputHeight>3840*2160))throw Error('出力サイズが不正です');
  const video=document.createElement('video'),url=URL.createObjectURL(file);video.muted=true;video.playsInline=true;video.preload='auto';
- let worker;
+ let worker,paintSource,view=video;
  try{
   onProgress(0,8,'sampling');
   await waitVideoEvent(video,'loadeddata',()=>{video.src=url;video.load();},signal);
   if(!(video.duration>0&&video.duration<=7200&&Number.isFinite(video.duration)))throw Error('動画は7200秒以内にしてください');
   if(!video.videoWidth||!video.videoHeight||video.videoWidth*video.videoHeight>3840*2160)throw Error('動画の解像度が不正です');
+  if(mode==='paint'){
+   const {PaintSource}=await import('./paint-source.js');
+   paintSource=new PaintSource(signal??new AbortController().signal,()=>{});
+   await paintSource.preparePaintSource(file);
+  }
   const geometry=analysisGeometry(video.videoWidth,video.videoHeight,{mode,mode4CellSize,width,height,fit,sourceGrid,outputWidth,outputHeight,positionX,positionY});
   const {pw,ph,rect,sample}=geometry;width=geometry.width;height=geometry.height;
   const positions=video.duration<1.5?[.15,.5,.85]:video.duration<5?[.12,.37,.62,.87]:POSITIONS;
   const times=positions.map(p=>Math.max(0,Math.min(video.duration-.001,video.duration*p)));
-  const seek=async t=>{aborted(signal);if(Math.abs(video.currentTime-t)>.005)await waitVideoEvent(video,'seeked',()=>{video.currentTime=t;},signal);aborted(signal);};
+  const seek=async t=>{aborted(signal);if(paintSource){if(view!==video)view.close();view=await paintSource.readImageAt(t);return;}if(Math.abs(video.currentTime-t)>.005)await waitVideoEvent(video,'seeked',()=>{video.currentTime=t;},signal);aborted(signal);};
   const small=document.createElement('canvas');small.width=Math.min(128,pw);small.height=Math.max(4,Math.min(80,Math.round(ph*small.width/pw)));
   const sc=small.getContext('2d',{willReadFrequently:true,alpha:false});if(!sc)throw Error('画像解析を利用できません');
-  const draw=(ctx,w,h)=>{ctx.fillStyle=mode==='artisan'?'#fff':'#000';ctx.fillRect(0,0,w,h);ctx.drawImage(video,rect.x*w/pw,rect.y*h/ph,rect.width*w/pw,rect.height*h/ph);};
+  const draw=(ctx,w,h)=>{ctx.fillStyle=isContourMode(mode)?'#fff':'#000';ctx.fillRect(0,0,w,h);ctx.drawImage(view,rect.x*w/pw,rect.y*h/ph,rect.width*w/pw,rect.height*h/ph);};
   const frames=[];
   for(let i=0;i<times.length;i++){await seek(times[i]);draw(sc,small.width,small.height);frames.push(sampleSource(sc.getImageData(0,0,small.width,small.height).data,small.width,small.height,small.width,small.height));onProgress(i+1,times.length,'sampling');}
   const bounds=detectActiveBounds(frames,small.width,small.height);
@@ -95,7 +102,7 @@ export async function analyzeVideoTone(file,{
   let atlas=null,masks=null,ramp;
   if(mode==='legacy'){const {calibrateRamp}=await import('./video-to-tsl.js');ramp=calibrateRamp();}
   if(mode==='quality'){const {makeGlyphAtlas}=await import('./tsl-quality.js');atlas=makeGlyphAtlas(sample);}
-  if(mode==='artisan'){const {makeMode4Atlas,ensureMode4Atlas}=await import('./tsl-mode4.js');[atlas,masks]=await Promise.all([makeMode4Atlas(mode4CellSize),ensureMode4Atlas(mode4CellSize)]);}
+  if(isContourMode(mode)){const {makeMode4Atlas,ensureMode4Atlas}=await import('./tsl-mode4.js');[atlas,masks]=await Promise.all([makeMode4Atlas(mode4CellSize,mode),mode==='paint'?ensureShiftAtlas(mode4CellSize):ensureMode4Atlas(mode4CellSize)]);}
   worker=new Worker(new URL('./tsl-auto-preview-worker.js',import.meta.url),{type:'module'});
   await request(worker,{type:'init',mode,mode4CellSize,width,height,sample,atlas,masks,cpuOnly,options:{ramp,edge,native16}},signal);
   const canvas=document.createElement('canvas');canvas.width=pw;canvas.height=ph;
@@ -111,6 +118,6 @@ export async function analyzeVideoTone(file,{
   aborted(signal);const winner=chooseResult(trials);
   return {...winner.settings,scenes:frames.length,evaluatedScenes:indices.length,candidates:candidates.length,limited:false,elapsedMs:performance.now()-started,
    ...(diagnostics?{diagnostics:{algorithm:'aa-visibility-v3',histogramCandidates:proposals.histogramCandidates,primaryCount:proposals.primaryCount,bounds,stats,times,indices,geometry,trials,winnerScore:winner.aggregate,neutralScore:winner.neutralScore}}: {})};
- }finally{worker?.terminate();video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+ }finally{paintSource?.close();if(view!==video)view.close();worker?.terminate();video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
 }
 

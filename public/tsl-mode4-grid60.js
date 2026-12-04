@@ -227,16 +227,29 @@ export function prepareMode4Targets(pixels,width,height,options={}){
  targets.edgeCounts=counts;if(options.mode4DebugImage)targets.contours={pixels:edges,rawPixels:rawEdges,width:w,height:h};
  return targets;
 }
-export function selectMode4Glyphs(targets,atlas){
+// A fixed score bin resolves float summation ties in the original placement order.
+export function placementRank(score){return Math.floor(score*65536+.5);}
+export function selectMode4Glyphs(targets,atlas,stablePositions=false,smallGpuOrder=false){
  const indices=[],scores=[];
  for(const t of targets){
   const ink=[];for(let k=0;k<576;k++)if(t[k])ink.push(k);
   let best=Infinity,id=0;
   for(let g=0;g<atlas.length;g++){
    const a=atlas[g],f=a.features;let loss=0;
-   if(a.ink){for(const k of a.ink)loss+=.5*f[k]*t[k+576];if(loss>best)continue;for(const k of ink)loss+=.5*t[k]*f[k+576];}
+   // 576 nonnegative float32 terms: even 2*576 roundings have relative error < 0.0001.
+   // Sparse double accumulation safely eliminates non-contenders before the shader-order sum.
+   const ceiling=smallGpuOrder?best*1.0001:best;
+   if(a.ink){for(const k of a.ink)loss+=.5*f[k]*t[k+576];if(loss>ceiling)continue;for(const k of ink)loss+=.5*t[k]*f[k+576];}
    else loss=glyphScore(t,f);
-   if(loss<best){best=loss;id=g;}
+   if(smallGpuOrder){
+    if(loss>ceiling)continue;
+    loss=0;
+    for(let k=0;k<576;k++){
+     const glyphTerm=Math.fround(.5*f[k]*t[k+576]),targetTerm=Math.fround(.5*t[k]*f[k+576]);
+     loss=Math.fround(loss+Math.fround(glyphTerm+targetTerm));
+    }
+   }
+   if(stablePositions?placementRank(loss)<placementRank(best):loss<best){best=loss;id=g;}
   }
   indices.push(id);scores.push(best);
  }
@@ -259,7 +272,7 @@ export class Grid60Converter{
  async enableNativeGPU(){try{const {NativeGrid60}=await import('./tsl-mode4-grid60-native.js');this.native=await NativeGrid60.create();this.nativeGpuInfo=this.native?.adapterInfo;}catch(e){this.gpuError=e.message;}}
  // Reuse only bit-identical features at the same cell, with the same atlas.
  // One previous frame is retained; dimensions changes discard its eligibility.
- matchCached(targets){
+ matchCached(targets,smallGpuOrder=false){
   const old=this.matchCache,indices=[],scores=[],active=[],positions=[];
   for(let c=0;c<targets.length;c++){
    const a=targets[c],b=old?.targets.length===targets.length&&old.atlas===this.atlas?old.targets[c]:null;
@@ -269,7 +282,7 @@ export class Grid60Converter{
    if(same){indices[c]=old.indices[c];scores[c]=old.scores[c];}
    else{positions.push(c);active.push(a);}
   }
-  const fresh=selectMode4Glyphs(active,this.atlas);
+  const fresh=selectMode4Glyphs(active,this.atlas,!!this.paintPalette&&!smallGpuOrder,smallGpuOrder);
   for(let i=0;i<positions.length;i++){indices[positions[i]]=fresh.indices[i];scores[positions[i]]=fresh.scores[i];}
   this.matchCache={targets,indices,scores,atlas:this.atlas};
   return {indices,scores};

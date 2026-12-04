@@ -1,0 +1,9 @@
+[
+  "package-lock.json",
+  "package.json",
+  "public/tsl-auto-settings.js",
+  "public/tsl-auto-visibility.js",
+  "public/tsl-checkpoint.js",
+  "public/tsl-converter-core.js",
+  "public/tsl-mode4.js"
+]

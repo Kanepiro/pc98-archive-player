@@ -1,3 +1,4 @@
+import {isContourMode} from './paint-format.js';
 import {rgbaToASCII} from './tsl-converter-core.js';
 import {QualityConverter} from './tsl-quality.js';
 import {createMode4Converter,isMode4Grid} from './tsl-mode4.js';
@@ -11,9 +12,9 @@ self.onmessage=async({data:d})=>{
     try{tones=await GpuToneConverter.create(d.mode,d.sample,d.width,d.height);}
     catch(e){tones=null;gpuUnavailableReason=String(e);}
    }else{
-    quality=d.mode==='artisan'?createMode4Converter(d.atlas,d.mode4CellSize??60):new QualityConverter(d.atlas,d.sample);
+    quality=isContourMode(d.mode)?createMode4Converter(d.atlas,d.mode4CellSize??60,d.mode):new QualityConverter(d.atlas,d.sample);
     quality.restore(d.state);
-    if(d.mode!=='artisan')await quality.enableWebGPU(d.width,d.height);
+    if(!isContourMode(d.mode))await quality.enableWebGPU(d.width,d.height);
    }
    self.postMessage({ready:true,gpuAvailable:!!quality?.gpuMatcher||!!tones});return;
   }
@@ -23,7 +24,7 @@ self.onmessage=async({data:d})=>{
   }
   const pixels=new Uint8ClampedArray(d.pixels);
   let frame,acceleration='CPU';
-  if(['artisan','quality'].includes(d.options.conversionMode)){
+  if(['artisan','quality','paint'].includes(d.options.conversionMode)){
    frame=await quality.convertAccelerated(pixels,d.width,d.height,d.options);
    acceleration=quality.acceleration;
   }else{
@@ -38,7 +39,7 @@ self.onmessage=async({data:d})=>{
     :rgbaToASCII(pixels,d.width,d.height,d.options);
   }
   self.postMessage({frame,offsets:isMode4Grid(d.options)?quality?.lastOffsets:null,acceleration,audit:quality?.lastAudit||null,
-   perf:d.options.conversionMode==='artisan'?quality.lastPerf:null,
+   perf:isContourMode(d.options.conversionMode)?quality.lastPerf:null,
    adapterInfo:quality?.gpuMatcher?.adapterInfo||tones?.adapterInfo||null,
    gpuReason:quality?.gpuError||gpuUnavailableReason||''});
  }catch(e){self.postMessage({error:e.message});}

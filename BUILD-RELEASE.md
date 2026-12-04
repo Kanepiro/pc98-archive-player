@@ -1,15 +1,26 @@
-# v0.3.49 正式版のビルド
+# v0.3.50 モード5ビルド
 
-Webは web-v0.3.48、Windowsは windows-v0.3.48 を基準とする各作業ブランチを使います。Node.js 22 と package-lock.json の依存関係でビルドします。
+基準は公開版 v0.3.49 の main、作業ブランチは feature/mode5-public です。Node.js 22 と package-lock.json の依存関係を使用します。
 
     npm ci
     npm test
     npm run build
 
-Web/PWA の配布物は dist です。ローカルでは npm run dev で起動し、/mobile/ を開きます。
+Web/PWA の配布物は dist の内容です。配布ZIPには dist の直下からファイルを格納します。npm run dev で /mobile/ と /windows/ を確認できます。サービスワーカーを試す場合は npm run build 後の dist を localhost で配信してください。
 
-Windows ZIPはWindows作業ブランチの BUILD-RELEASE.md に従って作成してください。
+## Windows x64
 
-ローカルで正式版を起動し、PLAYER_URL と CHROME_PATH を設定して node tests/public-stability.browser.mjs を実行してください。FFmpeg と ffprobe を使用します。試験専用のブラウザープロファイルと入力動画を作成します。
+公開版 v0.3.49 納品物のソースZIP（windows/ を含むもの）とWindows配布ZIP、Python 3.12、GNU patch、llvm-mingw-20241015-ucrt-x86_64 を使用します。既存のアーカイブを読み取り専用で指定し、このクローン内の新しいフォルダーに展開・ビルドします。
 
-互換性の必須試験とリリース判定は [現代TASLの仕様と互換性管理](TSL-COMPATIBILITY.md) に従います。
+    python scripts/build-windows-paint.py --source-zip "<v0.3.49 ソースZIP>" --runtime-zip "<v0.3.49 Windows ZIP>" --toolchain "<llvm-mingw のディレクトリ>" --patch "<GNU patch 実行ファイル>" --out verification/private/windows-review
+
+スクリプトは両方の入力のSHA-256を確認し、公開版Windowsソースにモード5の差分を適用してランチャーとアプリをビルドします。出力先に配布ZIP、ZIP内にファイル別の SHA256SUMS.json と RELEASE-BUILD.json を作ります。
+
+## 回帰試験
+
+Chrome実行ファイルを CHROME_PATH、起動したローカルプレイヤーを PLAYER_URL に設定します。74作品のファイル対応表 TSL_FILE_MAP と旧版の判定データ TSL_EVIDENCE の準備は [互換性管理](TSL-COMPATIBILITY.md) に従います。
+
+    node tests/release-compatibility.browser.mjs
+    node tests/public-stability.browser.mjs
+
+モード5の同一動画比較は tests/paint-parity.browser.mjs で行います。PAINT_DIST、PAINT_CLIP、PAINT_RESULTS にビルド、入力ファイル、記録先を指定します。正本は PAINT_REFERENCE=1 で実行し、公開版は PAINT_ORACLE にその results.json を指定します。公開版の通常試験では4サイズについて連続変換、16フレームでの中止、再開を行います。PAINT_CPU=1 でブラウザーのGPUを無効化できます。PWA更新は tests/paint-update.browser.mjs、Windowsの音声付き書出しは tests/paint-native-mp4.py を使用します。試験条件と実測値は [v0.3.50 検証報告](RELEASE-v0.3.50.md) に記載しています。

@@ -1,3 +1,4 @@
+import {paintGrid,paintEngine,validatePaintState,isContourMode} from './paint-format.js';
 import {ensureTaslFont} from './tasl-font.js';
 import {makePlan,fitRect,densityRamp,TSLWriter,optionsFor,pc98GridFromPixels,pc98SourceDrawRect} from './tsl-converter-core.js';
 import {drawTSL} from './tsl.js';
@@ -30,11 +31,11 @@ function convertFrame(worker,pixels,width,height,options,signal) {
  return new Promise((resolve,reject)=>{
   check(signal);
   const finish=(error,frame)=>{clearTimeout(timer);worker.onmessage=null;worker.onerror=null;signal?.removeEventListener('abort',cancel);error?reject(error):resolve(frame);};
-  const cancel=()=>finish(aborted()),timer=setTimeout(()=>finish(Error('文字変換がタイムアウトしました')),options.conversionMode==='artisan'?300000:30000);
+  const cancel=()=>finish(aborted()),timer=setTimeout(()=>finish(Error('文字変換がタイムアウトしました')),isContourMode(options.conversionMode)?300000:30000);
   signal?.addEventListener('abort',cancel,{once:true});
   worker.onmessage=({data:d})=>finish(d.error?Error(d.error):null,d);
   worker.onerror=e=>finish(Error(e.message||'文字変換ワーカーの起動に失敗しました'));
-  worker.postMessage({pixels:pixels.buffer,width,height,options},[pixels.buffer]);
+  worker.postMessage({pixels:pixels.buffer,width,height,options},options.paintLuma?[pixels.buffer,options.paintLuma.buffer]:[pixels.buffer]);
  });
 }
 function readQualityState(worker,signal){
@@ -56,7 +57,7 @@ function readQualityState(worker,signal){
 }
 export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIssue=()=>{},checkpointConfig={},...input}={}) {
  await ensureTaslFont();
- check(signal);let options=optionsFor({...input,...(input.conversionMode==='artisan'?{mode4CellSize:input.mode4CellSize??60,mode4Cell60:(input.mode4CellSize??60)===60}:{})});
+ check(signal);let options=optionsFor({...input,...(isContourMode(input.conversionMode)?{mode4CellSize:input.mode4CellSize??60,mode4Cell60:(input.mode4CellSize??60)===60}:{})});
  const {fit='contain',positionX=.5,positionY=.5,sourceGrid=false}=input;
  if(!['contain','cover'].includes(fit)||![positionX,positionY].every(x=>Number.isFinite(x)&&x>=0&&x<=1))throw Error('切り抜き設定が不正です');
  if(!file||file.size===0)throw Error('空のファイルです');
@@ -64,7 +65,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
  if(!/\.(mp4|m4v|webm)$/i.test(file.name))throw Error('MP4を選んでください。WebMはこのブラウザーで読み取れる場合に利用できます。');
  const video=document.createElement('video'),url=URL.createObjectURL(file);
  video.muted=true;video.playsInline=true;video.preload='auto';
- let worker,vision,timeline=null,frameReader=null;
+ let paintSource,worker,vision,timeline=null,frameReader=null;
  try {
   onProgress({phase:'loading'});
   await mediaEvent(video,'loadeddata',signal,()=>{video.src=url;video.load();});
@@ -72,12 +73,18 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   if(video.videoWidth*video.videoHeight>3840*2160)throw Error('動画の解像度は4K（約830万画素）以下にしてください');
   // Source-resolution PC-98 mode always derives the grid from actual decoded
   // video metadata, never a size preset or a stale UI value.
-  if(options.conversionMode==='artisan')options=optionsFor({...options,...mode4Grid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
+  const paint=options.conversionMode==='paint';
+  if(paint){
+   options=optionsFor({...options,...paintGrid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
+   const {PaintSource}=await import('./paint-source.js');
+   paintSource=new PaintSource(signal??new AbortController().signal,(stage,done,total)=>onProgress({phase:'loading',done,total}));
+   await paintSource.preparePaintSource(file);
+  }else if(options.conversionMode==='artisan')options=optionsFor({...options,...mode4Grid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
   else if(sourceGrid){
    const native=pc98GridFromPixels(video.videoWidth,video.videoHeight);
    options=optionsFor({...options,width:native.width,height:native.height,native16:true});
   }
-  const plan=makePlan(video.duration,options);
+  const plan=makePlan(paintSource?.videoEnd??video.duration,options);
   const canvas=document.createElement('canvas'),sample=options.conversionMode==='artisan'
    ?(plan.width*plan.height<=3000?10:6):options.conversionMode==='quality'?6:4;
   canvas.width=isMode4Grid(options)?plan.width*mode4Cell(options)/2:plan.width*sample;canvas.height=isMode4Grid(options)?plan.height*mode4Cell(options):plan.height*sample;
@@ -85,23 +92,28 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   const rect=isMode4Grid(options)&&options.outputWidth?fitRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,1,fit,positionX,positionY):isMode4Grid(options)?{x:Math.floor((canvas.width-video.videoWidth)/2),y:Math.floor((canvas.height-video.videoHeight)/2),width:video.videoWidth,height:video.videoHeight}:sourceGrid?
    pc98SourceDrawRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,positionX,positionY):
    fitRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,.5,fit,positionX,positionY);
+  if(paint&&(rect.width>video.videoWidth||rect.height>video.videoHeight))ctx.imageSmoothingQuality='high';
   const ramp=options.conversionMode==='legacy'?calibrateRamp():undefined;
   let writer=new TSLWriter(plan),checkpoint=null,checkpointEnabled=true,resumeStart=0,saved=0,resumeState=null;
   // Each checkpoint is keyed by the source, content sample, conversion settings and video metadata.
   // The video itself is deliberately NOT persisted.
   try{
    const identity=fileIdentity(file);
-   const baseEngineVersion=options.conversionMode==='artisan'?mode4Engine(mode4Cell(options)):options.conversionMode==='quality'?(options.native16?8:7):options.conversionMode==='halftone'?(options.native16?15:14):(options.native16?3:2);
+   const baseEngineVersion=paint?paintEngine(mode4Cell(options)):options.conversionMode==='artisan'?mode4Engine(mode4Cell(options)):options.conversionMode==='quality'?(options.native16?8:7):options.conversionMode==='halftone'?(options.native16?15:14):(options.native16?3:2);
    const engineVersion=baseEngineVersion+(!isMode4Grid(options)&&sourceGrid?20:0);
    const signature=JSON.stringify([engineVersion,identity,await fingerprint(file),
     [options.mode4ScoreLimit,options.mode4BlurSigma,options.mode4EdgeHigh,options.mode4EdgeLow,options.mode4MinEdge,options.width,options.height,options.fps,options.brightness,options.contrast,options.gamma,options.edge,options.conversionMode,options.native16,sourceGrid,fit,positionX,positionY,...(options.outputWidth?[options.outputWidth,options.outputHeight]:[])],
     [video.videoWidth,video.videoHeight,video.duration,plan.count]]);
-   const previous=await readCheckpoint(signature);
+   const previous=await readCheckpoint(signature,paint);
    if(previous){
     try{
+     if(paint&&previous.job.done){
+      validatePaintState(previous.qualityState,mode4Cell(options),plan.width/2,plan.height);
+      if(previous.job.engineVersion!==baseEngineVersion)throw Error('モード5の保存形式が異なります');
+     }
      for(const chunk of previous.chunks)writer.resumeChunk(chunk);
      if(writer.frames!==previous.job.done)throw Error('途中データの画面数が一致しません');
-     if(['quality','artisan'].includes(options.conversionMode)&&writer.frames>0){
+     if(['quality','artisan','paint'].includes(options.conversionMode)&&writer.frames>0){
       if(!previous.qualityState)throw Error('文字の時間状態が保存されていません');
       resumeState=previous.qualityState;
      }
@@ -126,8 +138,8 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   if(resumeStart<plan.count){
    worker=new Worker(new URL('./tsl-converter-worker.js',import.meta.url),{type:'module'});
    {
-    const atlas=options.conversionMode==='artisan'
-     ?await makeMode4Atlas(mode4Cell(options))
+    const atlas=isContourMode(options.conversionMode)
+     ?await makeMode4Atlas(mode4Cell(options),options.conversionMode)
      :options.conversionMode==='quality'?makeGlyphAtlas(sample):null;
     await new Promise((resolve,reject)=>{
      check(signal);
@@ -148,12 +160,16 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   }
   // Modes 1-3 retain the public HTMLVideo seek/color-conversion path.
   // Direct samples differed on a 15 fps source; only overlap identical captures.
-  if(options.conversionMode==='artisan'&&resumeStart<plan.count){
+  if(paint&&resumeStart<plan.count){
+   frameReader=await paintSource.reader(plan.steps.slice(resumeStart).map(step=>step.time),{
+    pw:canvas.width,ph:canvas.height,rect,cell:mode4Cell(options),smoothing:ctx.imageSmoothingQuality
+   });
+  }else if(options.conversionMode==='artisan'&&resumeStart<plan.count){
    const {createVideoFrameReader}=await import('./video-frame-reader.js');
    frameReader=await createVideoFrameReader(file,
     plan.steps.slice(resumeStart).map(s=>s.time),{signal});
   }
-  if(options.conversionMode!=='artisan'&&resumeStart<plan.count){
+  if(!isContourMode(options.conversionMode)&&resumeStart<plan.count){
    try{
     const {createSeekTimeline}=await import('./video-frame-reader.js');
     timeline=await createSeekTimeline(file);
@@ -210,7 +226,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    decodedFrame?.close?.();
    const captureMs=performance.now()-captureStart;
    if(frameReader&&i+1<plan.count)nextRead=readAhead();
-   return {pixels,semantic,time,decodedSecond:decodedFrame?.timestamp??null,decodeMs,decodeWaitMs,captureMs,
+   return {pixels,semantic,time,paintLuma:decodedFrame?.paintLuma,paintScene:decodedFrame?.sceneId,decodedSecond:decodedFrame?.timestamp??null,decodeMs,decodeWaitMs,captureMs,
     visionMetric:vision?{backend:vision.backend||'MediaPipe CPU',timing:vision.timing}:null};
   };
   // Only CanvasSink-owned frames may overlap conversion. HTMLVideo seeks stay
@@ -224,7 +240,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    if(ready.error)throw ready.error;
    const {pixels,semantic,time,decodedSecond,decodeMs,decodeWaitMs,captureMs,visionMetric}=ready.value;
    // This canvas has alpha:false, so its alpha channel is exactly 255.
-   const converting=convertFrame(worker,pixels,plan.width,plan.height,{...options,ramp,sample,semantic,mode4Opaque:true},signal);
+   const converting=convertFrame(worker,pixels,plan.width,plan.height,{...options,...(paint?{paintLuma:ready.value.paintLuma,paintScene:ready.value.paintScene}:{}),ramp,sample,semantic,mode4Opaque:true},signal);
    captured=capturePipeline&&i+1<plan.count?prefetch(i+1):null;
    const converted=await converting;
    if(converted.perf)Object.assign(converted.perf,{decodeMs,decodeWaitMs,captureMs,capturePipeline});
@@ -234,7 +250,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    if(pending.length>=16||i===plan.count-1){
     if(checkpointEnabled){
      try{
-      const state=['quality','artisan'].includes(options.conversionMode)?await readQualityState(worker,signal):null;
+      const state=['quality','artisan','paint'].includes(options.conversionMode)?await readQualityState(worker,signal):null;
       await appendCheckpoint(checkpoint,startIndex,pending,state);
       saved=i+1;
      }catch(e){
@@ -251,6 +267,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   }
   check(signal);
   const blob=writer.finish();
-  return {blob,plan,ramp,source:{width:video.videoWidth,height:video.videoHeight,duration:video.duration},elapsed:(performance.now()-started)/1000};
- } finally {worker?.terminate();vision?.close();timeline?.close();await frameReader?.close();video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+  const paintTimings=paintSource?await paintSource.finish():undefined;
+  return {blob,plan,ramp,...(paintTimings?{paintTimings}:{}),source:{width:video.videoWidth,height:video.videoHeight,duration:video.duration},elapsed:(performance.now()-started)/1000};
+ } finally {paintSource?.close();worker?.terminate();vision?.close();timeline?.close();await frameReader?.close();video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
 }

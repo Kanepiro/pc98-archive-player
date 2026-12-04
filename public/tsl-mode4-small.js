@@ -105,12 +105,15 @@ export function principalSmallContours(raw,w,h,halfCell){
  }
  return filtered;
 }
+// home.20 contour extraction parameters for the paint-only 20px size.
+const paint20={sigma:2,high:.075,low:.0375,minEdge:3,minComponent:4,inkSigma:.35,inkGain:1.3,limit:.34};
+const contourProfile=(cell,o)=>cell===20&&o.conversionMode==='paint'?paint20:smallProfile(cell);
 export function smallOptions(cell,o={}){
- const p=smallProfile(cell);
+ const p=contourProfile(cell,o);
  return {...o,mode4CellSize:cell,mode4BlurSigma:o.mode4BlurSigma??p.sigma,mode4EdgeHigh:o.mode4EdgeHigh??p.high,mode4EdgeLow:o.mode4EdgeLow??p.low,mode4MinEdge:o.mode4MinEdge??p.minEdge,mode4ScoreLimit:o.mode4ScoreLimit??p.limit};
 }
 export function prepareSmallTargets(pixels,width,height,cell,options={}){
- const p=smallProfile(cell),o=smallOptions(cell,options),W=width/2*cell,H=height*cell,halfCell=cell/2;
+ const p=contourProfile(cell,options),o=smallOptions(cell,options),W=width/2*cell,H=height*cell,halfCell=cell/2;
  if(width%2||pixels.length!==W*H*4)throw Error('画素数が一致しません');
  const gray=new Float32Array(W*H);
  for(let i=0;i<gray.length;i++){const k=i*4,a=pixels[k+3]/255,l=(.2126*pixels[k]+.7152*pixels[k+1]+.0722*pixels[k+2])*a+255*(1-a);gray[i]=Math.pow(Math.min(1,Math.max(0,((l-127.5)*(o.contrast??1)+127.5+(o.brightness??0)*2.55)/255)),o.gamma??1);}
@@ -134,7 +137,7 @@ export function prepareSmallTargets(pixels,width,height,cell,options={}){
  targets.edgeCounts=counts;if(o.mode4DebugImage)targets.contours={pixels:edges,rawPixels:rawEdges,width:w,height:h};return targets;
 }
 export class SmallGridConverter{
- constructor(atlas,cell){this.profile=smallProfile(cell);this.cell=cell;this.atlas=atlas;this.acceleration='CPU '+cell+'px contour matching';}
+ constructor(atlas,cell,mode){this.profile=contourProfile(cell,{conversionMode:mode});this.cell=cell;this.atlas=atlas;this.acceleration='CPU '+cell+'px contour matching';}
  restore(s){if(s&&s.engine!==this.profile.engine)throw Error('サイズまたは変換方式の異なる途中データは引き継げません');}
  snapshot(){return {engine:this.profile.engine};}
  async enableNativeGPU(){}
@@ -143,7 +146,7 @@ export class SmallGridConverter{
   if(this.native&&!o.mode4DebugImage)try{
    result=await this.native.prepareMatch(pixels,width,height,this.atlas,o);targets=Array.from({length:result.indices.length},()=>null);targets.edgeCounts=result.counts;nativeStages=result.timings;prepared=start+nativeStages.slice(0,4).reduce((a,b)=>a+b,0);this.acceleration=(this.native.adapterInfo.software?'WARP test ':'DirectCompute small ')+this.cell+'px / SSE2';
   }catch(e){this.gpuError=e.message;this.native=null;}
-  if(!result){targets=prepareSmallTargets(pixels,width,height,this.cell,o);prepared=performance.now();result=Grid60Converter.prototype.matchCached.call(this,targets);this.acceleration='CPU '+this.cell+'px contour matching';}
+  if(!result){targets=prepareSmallTargets(pixels,width,height,this.cell,o);prepared=performance.now();result=Grid60Converter.prototype.matchCached.call(this,targets,!!this.paintPalette);this.acceleration='CPU '+this.cell+'px contour matching';}
   const decisions=judgeMode4(targets,result,this.atlas,o),accepted=decisions.filter(d=>d.accepted).length;
   this.lastOffsets=Uint8Array.from(decisions.flatMap(d=>[d.x+60,d.y+60]));this.lastAudit=o.mode4Diagnostics?decisions:null;
   this.lastPerf={totalMs:performance.now()-start,prepareMs:prepared-start,matchMs:nativeStages?nativeStages[4]:performance.now()-prepared,nativeStages,candidates:170,positions:this.atlas.length,cells:decisions.length,accepted,blank:decisions.length-accepted,cell:this.cell,profile:this.profile.engine};

@@ -1,11 +1,13 @@
+import {paintEngine,paintSizes} from './paint-format.js';
 import {MODE4_ENGINE} from './tsl-mode4-grid60.js';
 // Persist small batches of converted ASCII frames. Source videos remain on-device
 // and are never copied into IndexedDB (they can be up to 2 GiB).
 const DB_NAME='pc98-tsl-checkpoint-v1',KEY='current';
-function openDb(){
+const paintJob=job=>paintSizes.some(cell=>job.engineVersion===paintEngine(cell));
+function openDb(paint){
  return new Promise((resolve,reject)=>{
   if(!('indexedDB' in globalThis)){reject(Error('IndexedDBを利用できません'));return;}
-  const request=indexedDB.open(DB_NAME,2);
+  const request=indexedDB.open(paint?'pc98-tsl-paint-checkpoint-v1':DB_NAME,2);
   request.onupgradeneeded=()=>{
    const db=request.result;
    if(!db.objectStoreNames.contains('job'))db.createObjectStore('job',{keyPath:'key'});
@@ -18,8 +20,8 @@ function openDb(){
   request.onblocked=()=>{blocked=true;reject(Error('別のタブで保存領域を使用中です'));};
  });
 }
-async function transact(mode,enqueue){
- const db=await openDb();
+async function transact(mode,enqueue,paint=false){
+ const db=await openDb(paint);
  return new Promise((resolve,reject)=>{
   let value,done=false;
   const tx=db.transaction(['job','chunks','state'],mode);
@@ -45,12 +47,16 @@ export async function fingerprint(file){
  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',sample));
  return [...hash].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-export function readCheckpointSummary(){
+function summary(paint){
  return transact('readonly',(tx,set)=>{
   tx.objectStore('job').get(KEY).onsuccess=e=>set(e.target.result||null);
- });
+ },paint);
 }
-export function readCheckpoint(signature){
+export async function readCheckpointSummary(identity){
+ const jobs=await Promise.all([summary(false),summary(true)]);
+ return jobs.filter(job=>job&&(!identity||identity===job.identity)).sort((a,b)=>(b.updatedAt??b.createdAt)-(a.updatedAt??a.createdAt))[0]??null;
+}
+export function readCheckpoint(signature,paint=false){
  return transact('readonly',(tx,set)=>{
   // Check the signature before loading large chunks, in the same snapshot.
   tx.objectStore('job').get(KEY).onsuccess=event=>{
@@ -69,20 +75,20 @@ export function readCheckpoint(signature){
     result.qualityState=event.target.result?.value??null;
    };
   };
- });
+ },paint);
 }
 export function beginCheckpoint(job){
  return transact('readwrite',tx=>{
   tx.objectStore('chunks').clear();tx.objectStore('state').clear();
   tx.objectStore('job').put({...job,key:KEY,done:0});
- });
+ },paintJob(job));
 }
 export async function appendCheckpoint(job,start,parts,qualityState=null){
  if(!parts.length)return;
  // Mode 4 uses ArrayBuffer storage: WebKit can reject Blob writes to IndexedDB.
  // Materialize before opening the transaction; older checkpoints remain readable.
  const blob=new Blob(parts,{type:'application/octet-stream'});
- const payload=(job.engineVersion===1202||job.engineVersion===6001||[MODE4_ENGINE,3001,4001].includes(job.engineVersion))?{bytes:await blob.arrayBuffer()}:{blob};
+ const payload=(paintJob(job)||job.engineVersion===1202||job.engineVersion===6001||[MODE4_ENGINE,3001,4001].includes(job.engineVersion))?{bytes:await blob.arrayBuffer()}:{blob};
  return transact('readwrite',tx=>{
   const store=tx.objectStore('job');
   store.get(KEY).onsuccess=e=>{
@@ -92,7 +98,7 @@ export async function appendCheckpoint(job,start,parts,qualityState=null){
    if(qualityState)tx.objectStore('state').put({key:KEY,value:qualityState});
    store.put({...active,done:start+parts.length,updatedAt:Date.now()});
   };
- });
+ },paintJob(job));
 }
 export function deleteCheckpoint(){
  return transact('readwrite',tx=>{

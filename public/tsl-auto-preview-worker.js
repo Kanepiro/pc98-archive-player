@@ -1,3 +1,5 @@
+import {isContourMode} from './paint-format.js';
+import {shiftIds} from './tsl-shift-grid.js';
 // Isolated auto-analysis worker: reuses the production converters without changing them.
 import {rgbaToASCII} from './tsl-converter-core.js';
 import {rgbaToHalftone,HALFTONE_TONES,halftoneLevels} from './tsl-halftone.js';
@@ -19,7 +21,7 @@ function glyphImage(frame,offsets){
  const cell=config.mode4CellSize??60;
  const w=width/2*12,h=height*12,ink=new Float32Array(w*h);
  for(let y=0;y<height;y++)for(let x=0,chars=[...(rows[y]||'')];x<width/2;x++){
-  const id=glyphIds.get(chars[x]);if(id===undefined)continue;const at=y*width+x*2,dx=offsets?offsets[at]-60:0,dy=offsets?offsets[at+1]-60:0;
+  const id=(mode==='paint'?shiftIds:glyphIds).get(chars[x]);if(id===undefined||(mode==='paint'&&id===39))continue;const at=y*width+x*2,dx=offsets?offsets[at]-60:0,dy=offsets?offsets[at+1]-60:0;
   if(cell===60){
    for(let py=0;py<12;py++)for(let px=0;px<12;px++){
     let sum=0;for(let yy=0;yy<5;yy++)for(let xx=0;xx<5;xx++){const sx=px*5+xx-dx,sy=py*5+yy-dy;if(sx>=0&&sy>=0&&sx<60&&sy<60)sum+=masks[id*3600+sy*60+sx]/255;}
@@ -38,8 +40,8 @@ self.onmessage=async({data:d})=>{
  try{
   if(d.type==='init'){
    config=d;atlas=d.atlas;masks=d.masks;
-   if(d.mode==='quality'||d.mode==='artisan'){
-    converter=d.mode==='quality'?new QualityConverter(atlas,d.sample):createMode4Converter(atlas,d.mode4CellSize??60);
+   if(d.mode==='quality'||isContourMode(d.mode)){
+    converter=d.mode==='quality'?new QualityConverter(atlas,d.sample):createMode4Converter(atlas,d.mode4CellSize??60,d.mode);
     if(!d.cpuOnly&&d.mode==='quality')await converter.enableWebGPU(d.width,d.height);
    }else if(!d.cpuOnly){
     try{tones=await GpuToneConverter.create(d.mode,d.sample,d.width,d.height);}catch{}
@@ -47,14 +49,14 @@ self.onmessage=async({data:d})=>{
    self.postMessage({ready:true});return;
   }
   if(d.type!=='evaluate'||!Array.isArray(d.candidates)||d.candidates.length>AUTO_LIMITS.candidates)throw Error('解析候補数が不正です');
-  const {mode,width,height,sample}=config,pixels=new Uint8ClampedArray(d.pixels),isContour=mode==='quality'||mode==='artisan';
-  const pw=mode==='artisan'?width*(config.mode4CellSize??60)/2:width*sample,ph=mode==='artisan'?height*(config.mode4CellSize??60):height*sample;
-  const rw=mode==='artisan'?width/2*12:mode==='halftone'?Math.floor(width/2):mode==='quality'?width*sample:width;
-  const rh=isContour?(mode==='artisan'?height*12:height*sample):height;
+  const {mode,width,height,sample}=config,pixels=new Uint8ClampedArray(d.pixels),isContour=mode==='quality'||isContourMode(mode);
+  const pw=isContourMode(mode)?width*(config.mode4CellSize??60)/2:width*sample,ph=isContourMode(mode)?height*(config.mode4CellSize??60):height*sample;
+  const rw=isContourMode(mode)?width/2*12:mode==='halftone'?Math.floor(width/2):mode==='quality'?width*sample:width;
+  const rh=isContour?(isContourMode(mode)?height*12:height*sample):height;
   const reference=isContour?makeReference(pixels,pw,ph,rw,rh,d.bounds,mode):{...sampleSource(pixels,pw,ph,rw,rh),valid:activeMask(rw,rh,d.bounds)};
   const trials=[];
   for(const settings of d.candidates){
-   const options={...config.options,...settings,sample,conversionMode:mode,mode4Cell60:mode==='artisan'&&(config.mode4CellSize??60)===60,mode4CellSize:mode==='artisan'?(config.mode4CellSize??60):undefined,mode4Opaque:true};
+   const options={...config.options,...settings,sample,conversionMode:mode,mode4Cell60:isContourMode(mode)&&(config.mode4CellSize??60)===60,mode4CellSize:isContourMode(mode)?(config.mode4CellSize??60):undefined,mode4Opaque:true};
    // Widely separated scenes must not share temporal glyph state; the native device/atlas stays resident.
    if(converter){converter.previous=null;converter.prevGlyphs=null;}
    let frame,backend='CPU';

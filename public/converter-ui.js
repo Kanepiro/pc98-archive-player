@@ -1,3 +1,4 @@
+import {paintGrid,paintEngine,isContourMode} from './paint-format.js';
 import {outputPreset,presetGrid} from './tsl-output-presets.js';
 import {mode4Grid,mode4Engine,mode4Cell,isMode4Grid} from './tsl-mode4.js';
 import {formatSeconds} from './tsl-time.js';
@@ -43,11 +44,23 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
    });
   }finally{v.removeAttribute('src');v.load();URL.revokeObjectURL(url);}
  }
+ const contour=()=>isContourMode($('video-style').value);
+ const gridForStyle=(w,h,cell)=>($('video-style').value==='paint'?paintGrid:mode4Grid)(w,h,cell);
+ let mode4Size=$('video-mode4-size').value,paintSize=mode4Size;
+ function updateCellSizes(){
+  const field=$('video-mode4-size'),small=field.querySelector('option[value="20"]');
+  if($('video-style').value==='paint'){
+   if(!small)field.add(new Option('20×20px','20'));
+  }else if(small){
+   if(field.value==='20')field.value='60';
+   small.remove();
+  }
+ }
  const compatibleCheckpoint=job=>{
   const native16=job?.config?.['video-font-render']==='native16';
   const mode=job?.config?.['video-style'];
-  const version=mode==='artisan'?mode4Engine(Number(job?.config?.['video-mode4-size']??60)):mode==='quality'?(native16?8:7):mode==='halftone'?(native16?15:14):(native16?3:2);
-  return mode!=='outline'&&job?.engineVersion===version+(mode!=='artisan'&&job?.config?.['video-mode']==='pc98'?20:0);
+  const version=mode==='paint'?paintEngine(Number(job?.config?.['video-mode4-size'])):mode==='artisan'?mode4Engine(Number(job?.config?.['video-mode4-size']??60)):mode==='quality'?(native16?8:7):mode==='halftone'?(native16?15:14):(native16?3:2);
+  return mode!=='outline'&&job?.engineVersion===version+(!isContourMode(mode)&&job?.config?.['video-mode']==='pc98'?20:0);
  };
  function show(which){
   if(isExporting()||controller||tuningController)return;
@@ -71,7 +84,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   const value=!!(controller||tuningController);
   $('tab-player').disabled=value||isExporting();
   for(const id of ['video-file','video-choose','converter-settings','video-direct-mp4'])$(id).disabled=value;
-  const missingDimensions=($('video-mode').value==='pc98'||$('video-style').value==='artisan')&&!sourceDimensions;
+  const missingDimensions=($('video-mode').value==='pc98'||contour())&&!sourceDimensions;
   $('convert-tsl').disabled=value||!selected||missingDimensions;
   $('cancel-tsl').hidden=!controller;
   $('auto-tune').disabled=!!controller||(!tuningController&&(!selected||missingDimensions));
@@ -89,6 +102,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  }
  function restoreConfig(config){
   for(const id of Object.keys(converterConfig())){
+   if(id==='video-mode4-size')updateCellSizes();
    const value=config?.[id],field=$(id);
    if(typeof value!=='string'||!value.trim())continue;
    if(field.options){
@@ -104,8 +118,8 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  }
  function selectedGrid(){
   const preset=outputPreset($('video-mode').value);
-  if($('video-style').value==='artisan'&&preset)return {...mode4Grid(preset.outputWidth,preset.outputHeight,Number($('video-mode4-size').value)),...preset};
-  if($('video-style').value==='artisan'){if(!sourceDimensions)throw Error('元動画の解像度を読み込んでいます');return mode4Grid(sourceDimensions.width,sourceDimensions.height,Number($('video-mode4-size').value));}
+  if(contour()&&preset)return {...gridForStyle(preset.outputWidth,preset.outputHeight,Number($('video-mode4-size').value)),...preset};
+  if(contour()){if(!sourceDimensions)throw Error('元動画の解像度を読み込んでいます');return gridForStyle(sourceDimensions.width,sourceDimensions.height,Number($('video-mode4-size').value));}
   const mode=$('video-mode').value;
   if(mode==='pc98'){
    if(!sourceDimensions)throw Error(sourceSizeError||'元動画の解像度を読み込んでいます…');
@@ -145,7 +159,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   $('converter-detail').textContent='';
   $('auto-tune-status').textContent='代表場面を実際に文字変換し、輪郭と階調を比較して設定を提案します。';
   syncControls();
-  readCheckpointSummary().then(job=>{
+  readCheckpointSummary(fileIdentity(file)).then(job=>{
    if(serial!==selectSerial||selected!==file||controller||!job||job.identity!==fileIdentity(file)||!job.done||!compatibleCheckpoint(job))return;
    if(userAdjustedSettings||tuningController)return; // Never overwrite a user choice or an in-progress analysis.
    restoreConfig(job.config);
@@ -163,10 +177,10 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   let last=0;
   try{
    const mode=$('video-mode').value;
-   if($('video-style').value==='artisan')await sourceSizePromise;
+   if(contour())await sourceSizePromise;
    const grid=selectedGrid();
    const {width,height}=grid;
-   result=await convertVideo(file,{signal:controller.signal,width,height,mode4CellSize:$('video-style').value==='artisan'?Number($('video-mode4-size').value):undefined,...outputPreset(mode),
+   result=await convertVideo(file,{signal:controller.signal,width,height,mode4CellSize:contour()?Number($('video-mode4-size').value):undefined,...outputPreset(mode),
     sourceGrid:mode==='pc98',fps:Number($('video-fps').value),
     brightness:Number($('video-brightness').value),contrast:Number($('video-contrast').value),
     gamma:Number($('video-gamma').value),edge:Number($('video-edge').value),
@@ -175,7 +189,10 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     checkpointConfig,
     onCheckpointIssue:()=>{$('converter-detail').textContent='端末に途中保存できません。変換は続行しますが、閉じると再開できない場合があります。';},
     onProgress:p=>{
-     if(p.phase==='loading')return;
+     if(p.phase==='loading'){
+      if(p.total>0)$('converter-status').textContent='輪郭補正のため場面を解析中 '+formatSeconds(p.done)+' / '+formatSeconds(p.total);
+      return;
+     }
      if(p.phase==='vision'){
       $('converter-status').textContent='モード4：'+p.message;
       return;
@@ -212,7 +229,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     :mode==='pc98'
     ?'元動画から自動算出 · 全角'+Math.floor(result.plan.width/2)+'×'+result.plan.height+'文字相当（半角'+result.plan.width+'列）'
     :result.plan.width+' × '+result.plan.height+'文字')+
-    (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+'px・170文字':result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
+    (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(result.plan.conversionMode==='paint'?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
     ' · '+result.plan.count.toLocaleString()+'画面 · '+formatSeconds(result.plan.duration,'total')+' · '+(result.blob.size/1024/1024).toFixed(2)+' MB'+(result.plan.reduced?' · 長尺のためフレームレートを自動調整':'');
    if(directMP4&&mp4Requested){
     if(result.plan.duration>300)throw Error('音声付きMP4は300秒以内の動画に対応しています（TSLは保存可能）');
@@ -220,6 +237,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     const started=performance.now();
     const mp4=await exportTslInWorker({kind:'TSL',bytes},{
      signal:controller.signal,sourceAudioFile:file,
+     ...(result.plan.conversionMode==='paint'?{tslAppearance:{foreground:$('tsl-text-color').value,background:$('tsl-bg-color').value}}:{}),
      onRetry:()=>{$('converter-status').textContent='高解像度のMP4書き出しが止まったためHDで再試行中…';},
      onStage:stage=>{$('converter-status').textContent=stage==='reading'?'TSLをMP4用に読み込み中…':
        stage==='audio-reading'?'元動画の音声を確認中…':
@@ -292,8 +310,9 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   show('player');enterImmersive();await openPreview(file);
  };
  function layoutHint(){
+  updateCellSizes();
   const mode=$('video-mode').value,pc=mode==='pc98';
-  const quality=$('video-style').value==='quality',halftone=$('video-style').value==='halftone',artisan=$('video-style').value==='artisan';
+  const quality=$('video-style').value==='quality',halftone=$('video-style').value==='halftone',artisan=contour();
   $('tone-edge').hidden=quality||halftone||artisan;
   $('video-mode4-size-setting').hidden=!artisan;
   const native16=$('video-font-render').value==='native16';
@@ -303,6 +322,13 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   $('video-font-render').disabled=pc||artisan;
   $('video-font-px').disabled=pc||native16||artisan;
   $('video-fit').disabled=pc||(artisan&&!outputPreset(mode));
+  if($('video-style').value==='paint'){
+   try{
+    const g=selectedGrid();
+    $('layout-hint').textContent='モード5：'+g.mode4CellSize+'px / '+g.columns+'×'+g.height+'マス。輪郭を優先し、空いているマスに4段階の陰影（・：‥…）を配置します。';
+   }catch(e){$('layout-hint').textContent=e.message;}
+   return;
+  }
   if(artisan){
    try{const g=selectedGrid();$('layout-hint').textContent='モード4：'+g.mode4CellSize+'×'+g.mode4CellSize+'px / '+g.columns+'×'+g.height+'マス / '+g.columns*g.height+'マスまで配置可能。不合格は空白。170文字の形状照合。'+(outputPreset(mode)?g.outputWidth+'×'+g.outputHeight+'px。選択した画像配置を使用します。':'端数は余白を追加します。');}
    catch(e){$('layout-hint').textContent='モード4：'+$('video-mode4-size').value+'px。'+e.message;}
@@ -333,15 +359,20 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   layoutHint();syncControls();
  };
  $('video-style').onchange=()=>{
-  if($('video-style').value==='artisan'){
-   ordinaryPixelValue=$('video-font-px').value;
+  const size=$('video-mode4-size');
+  if(lastStyle==='paint')paintSize=size.value;
+  else mode4Size=size.value;
+  updateCellSizes();
+  size.value=$('video-style').value==='paint'?paintSize:mode4Size;
+  if(contour()){
+   if(!isContourMode(lastStyle))ordinaryPixelValue=$('video-font-px').value;
    if($('video-mode').value!=='pc98'){
     $('video-font-render').value='legacy';
     $('video-font-px').value='60';
    }
-  }else if(lastStyle==='artisan')$('video-font-px').value=ordinaryPixelValue;
+  }else if(isContourMode(lastStyle))$('video-font-px').value=ordinaryPixelValue;
   lastStyle=$('video-style').value;
-  layoutHint();
+  layoutHint();syncControls();
  };
  $('video-mode4-size').onchange=layoutHint;
  $('video-font-px').oninput=layoutHint;

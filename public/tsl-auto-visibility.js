@@ -101,7 +101,7 @@ export function shortlist(frames,mode,bounds,native16=false){
   }
   const edge=1-lost/Math.max(.001,energy),gain=contrastGain/Math.max(.001,energy);
   let entropy=0;for(const n of hist){const p=n/Math.max(1,total);if(p)entropy-=p*Math.log2(p);}
-  return (mode==='quality'||mode==='artisan')?edge+.35*gain-.7*clip/Math.max(1,total):edge+.12*entropy/Math.log2(hist.length)-.55*clip/Math.max(1,total);
+  return (mode==='quality'||(mode==='artisan'||mode==='paint'))?edge+.35*gain-.7*clip/Math.max(1,total):edge+.12*entropy/Math.log2(hist.length)-.55*clip/Math.max(1,total);
  });
  const ranked=candidates.map(settings=>({settings,scores:evaluate(settings)})).map(c=>({...c,score:robustScore(c.scores)-.015*adjustment(c.settings)})).sort((a,b)=>b.score-a.score);
  const histogram=histogramCandidate(frames,mode,bounds,native16);
@@ -144,7 +144,7 @@ function components(mask,w,h,min=1){
 }
 export function makeReference(pixels,pw,ph,w,h,bounds,mode){
  const f=sampleSource(pixels,pw,ph,w,h),valid=activeMask(w,h,bounds);
- const channels=(mode==='artisan'?[f.gray]:f.rgb).map(c=>box(box(c,w,h),w,h));
+ const channels=((mode==='artisan'||mode==='paint')?[f.gray]:f.rgb).map(c=>box(box(c,w,h),w,h));
  const mag=new Float32Array(w*h),dirs=new Uint8Array(w*h),nonzero=[];
  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
   const i=y*w+x;if(!valid[i])continue;let dx=0,dy=0,best=0;
@@ -153,7 +153,7 @@ export function makeReference(pixels,pw,ph,w,h,bounds,mode){
  }
  const high=clamp(quantile(nonzero,.65)*.65,.006,.08),low=high*.45,thin=new Uint8Array(w*h),steps=[1,w+1,w,w-1];
  for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){const i=y*w+x,d=steps[dirs[i]];if(valid[i]&&valid[i-2]&&valid[i+2]&&valid[i-2*w]&&valid[i+2*w]&&mag[i]>=low&&mag[i]>=mag[i-d]&&mag[i]>=mag[i+d])thin[i]=1;}
- const chains=components(thin,w,h,mode==='artisan'?5:4).filter(c=>c.some(i=>mag[i]>=high)),edges=new Uint8Array(w*h);
+ const chains=components(thin,w,h,(mode==='artisan'||mode==='paint')?5:4).filter(c=>c.some(i=>mag[i]>=high)),edges=new Uint8Array(w*h);
  for(const c of chains)for(const i of c)edges[i]=1;
  return {...f,valid,edges,chains,mag,high};
 }
