@@ -16,7 +16,7 @@ import {exportTslInWorker} from './tsl-export-controller.js';
 const $=id=>document.getElementById(id),canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false});
 let current=null,session=null,serial=0,loadSerial=0,frameRequest=0,installPrompt=null,swRegistration=null;
 let exportController=null, exportDownloadUrl=null;
-const events=[],metrics={version:'0.3.51',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
+const events=[],metrics={version:'0.3.52',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
 function log(type,detail={}){events.push({time:new Date().toISOString(),type,...detail});if(events.length>120)events.shift();}
 function status(s){$('status').textContent=s;}
 let seekStart=0;
@@ -274,6 +274,12 @@ for(const b of document.querySelectorAll('[data-key]')){
 window.addEventListener('keydown',e=>{if(session?.kind==='MMS'&&!['INPUT','BUTTON','SUMMARY'].includes(e.target.tagName)){e.preventDefault();key(e.keyCode,true);}});
 window.addEventListener('keyup',e=>key(e.keyCode,false));
 window.addEventListener('blur',()=>{for(let i=0;i<256;i++)key(i,false);});
+window.addEventListener('pagehide',()=>{
+ ++loadSerial;
+ closeLoad();
+ exportController?.abort();
+ stop();
+});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)stop('画面を離れたため停止しました');});
 $('diagnostics').onclick=()=>{
  const payload={...metrics,userAgent:navigator.userAgent,events},url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),a=document.createElement('a');

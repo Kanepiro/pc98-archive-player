@@ -1,0 +1,263 @@
+--- a/native-boost/bridge.py
++++ b/native-boost/bridge.py
+@@ -21,6 +21,7 @@
+ from pathlib import Path
+ from urllib.parse import urlsplit, unquote
+ from base64 import urlsafe_b64decode
++from lifetime import Lifetime
+ import mp4_native
+ from gpu_metrics import RunMetrics
+ from fullgpu_bridge import ContourGpuClient, ModesGpuClient, Grid120GpuClient
+@@ -70,6 +71,7 @@
+     mp4_cancel: bool = False
+     mp4_active: bool = False
+     report_finished: bool = False
++    tab: str = ""
+     mp4_procs: list = field(default_factory=list)
+ 
+ 
+@@ -236,7 +238,7 @@
+ 
+ 
+ class Handler(BaseHTTPRequestHandler):
+-    server_version = "TASL-FullGPU-Boost/0.3.51"
++    server_version = "TASL-FullGPU-Boost/0.3.52"
+     protocol_version = "HTTP/1.1"
+     disable_nagle_algorithm = True
+ 
+@@ -307,7 +309,7 @@
+         self.send_header("Content-Security-Policy",
+             "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; "
+             "worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+-            "img-src 'self' data:; connect-src 'self' blob: "
++            f"img-src 'self' data:; connect-src 'self' ws://127.0.0.1:{PORT} ws://localhost:{PORT} blob: "
+             "https://cdn.jsdelivr.net https://storage.googleapis.com; "
+             "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; media-src 'self' blob:")
+         self.end_headers()
+@@ -321,6 +323,12 @@
+         if not self.allowed():
+             return self.response(403, {"error": "Origin denied"})
+         route = urlsplit(self.path).path
++        if route == "/api/instance":
++            return self.response(200, {"id": self.server.instance})
++        if route.startswith("/api/tab/"):
++            return self.server.lifetime.connect(self, route[len("/api/tab/"):])
++        if route in ("/", "/index.html"):
++            self.server.lifetime.navigating()
+         if re.fullmatch(r"/api/metrics/[0-9a-f]{32}/report", route):
+             identity=route.split("/")[3]
+             return self.send_file(DATA/("metrics-"+identity+".json"),"application/json")
+@@ -345,7 +353,7 @@
+         if route == "/health":
+             return self.response(200, {
+                 "name": "TASL Native GPU PC Boost",
+-                "version": "0.3.51", "originalMode4": False,
++                "version": "0.3.52", "originalMode4": False,
+                 "mode4Engine": 6005, "mode4CellSize": 60, "mode4PaletteCount": 170,
+                 "nativeExact": bool(executable("mode4_score_exact")),
+                 "nativeGpu": GPU.probe(),
+@@ -517,7 +525,7 @@
+                         remaining -= len(block)
+                 job = Job(id=jid, source=source, output=DATA/(jid+".TSL"),
+                           options={"fps": plan["fps"]}, plan=plan,
+-                          state="waiting_tsl")
++                          state="waiting_tsl", tab=self.headers.get("X-TASL-Tab", ""))
+                 with LOCK:
+                     JOBS[jid] = job
+                 return self.response(202, {"id": jid})
+@@ -608,8 +616,24 @@
+         print("TASL faithful:", fmt % args, flush=True)
+ 
+ 
++def cancel_exports(tab):
++    with LOCK:
++        jobs = list(JOBS.values())
++    for job in jobs:
++        if tab is not None and job.tab != tab:
++            continue
++        with job.lock:
++            job.mp4_cancel = True
++            for proc in job.mp4_procs:
++                try:
++                    if proc.poll() is None:
++                        proc.terminate()
++                except OSError:
++                    pass
++
++
+ def main():
+-    ThreadingHTTPServer.allow_reuse_address = True
++    ThreadingHTTPServer.allow_reuse_address = False
+     try:
+         server = ThreadingHTTPServer((HOST, PORT), Handler)
+     except OSError as exc:
+@@ -617,9 +641,11 @@
+     url = f"http://{HOST}:{PORT}/"
+     print("TASL Native GPU PC Boost: " + url, flush=True)
+     if os.getenv("TASL_NO_BROWSER") != "1" and WEB_ROOT.joinpath("index.html").exists():
+-        threading.Timer(.6, lambda: webbrowser.open(url)).start()
++        webbrowser.open(url)  # Launch outside the conversion job.
++    parents = [os.getppid()] if getattr(sys, "frozen", False) else []
+     try:
+-        server.serve_forever(.25)
++        server.instance = secrets.token_hex(16)
++        Lifetime(server, parents, cancel_exports).serve()
+     except KeyboardInterrupt:
+         print("Stopped.")
+     finally:
+--- a/native-boost/grid120_launcher.cpp
++++ b/native-boost/grid120_launcher.cpp
+@@ -11,7 +11,7 @@
+  std::wstring cmd=L"\""+exe+L"\" \""+dir+L"\\python-source\\launch_grid120.py\"";
+  STARTUPINFOW si={};si.cb=sizeof(si);PROCESS_INFORMATION pi={};
+  if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi)){
+-  MessageBoxW(nullptr,L"Cannot start the bundled TASL runtime.",L"TASL Archive Player v0.3.51",MB_OK|MB_ICONERROR);return 1;
++  MessageBoxW(nullptr,L"Cannot start the bundled TASL runtime.",L"TASL Archive Player v0.3.52",MB_OK|MB_ICONERROR);return 1;
+  }
+  CloseHandle(pi.hThread);WaitForSingleObject(pi.hProcess,INFINITE);DWORD code=1;GetExitCodeProcess(pi.hProcess,&code);CloseHandle(pi.hProcess);return int(code);
+ }
+--- a/native-boost/mp4_native.py
++++ b/native-boost/mp4_native.py
+@@ -271,7 +271,7 @@
+     finally:
+         try:
+             if metrics is not None:
+-                report=metrics.finish(measurement,{"appVersion":"0.3.51","stage":"MP4","status":job.mp4_state,
++                report=metrics.finish(measurement,{"appVersion":"0.3.52","stage":"MP4","status":job.mp4_state,
+                 "totalMp4Seconds":time.perf_counter()-started,"encoder":job.mp4_encoder,"message":job.mp4_message,
+                 "attempts":getattr(job,"mp4_attempts",[]),"preparation":getattr(job,"mp4_preparation",{}),"plan":job.plan})
+                 job.output.with_suffix(".mp4-report.json").write_bytes(report.read_bytes())
+--- a/native-boost/public-version.rc
++++ b/native-boost/public-version.rc
+@@ -1,8 +1,8 @@
+ #include <windows.h>
+ 1 ICON "resources/TASL_public_icon.ico"
+ 1 VERSIONINFO
+-FILEVERSION 0,3,51,0
+-PRODUCTVERSION 0,3,51,0
++FILEVERSION 0,3,52,0
++PRODUCTVERSION 0,3,52,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+@@ -13,9 +13,9 @@
+   BLOCK "040904b0"
+   BEGIN
+    VALUE "FileDescription", "TASL Archive Player Boost"
+-   VALUE "FileVersion", "0.3.51"
++   VALUE "FileVersion", "0.3.52"
+    VALUE "ProductName", "TASL Archive Player Boost"
+-   VALUE "ProductVersion", "0.3.51"
++   VALUE "ProductVersion", "0.3.52"
+    VALUE "OriginalFilename", "TASL-PC-Boost.exe"
+   END
+  END
+--- a/public/app.js
++++ b/public/app.js
+@@ -1,3 +1,4 @@
++import './native-tab.js';
+ import {loadTSL,closeLoad,progress} from './tsl-load.js';
+ import {MAX_TSL_BYTES,BYTE_LIMIT} from './tsl-limits.js';
+ import {ensureSmallAtlas} from './tsl-mode4-small.js';
+@@ -16,7 +17,7 @@
+ const $=id=>document.getElementById(id),canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false});
+ let current=null,session=null,serial=0,loadSerial=0,frameRequest=0,installPrompt=null,swRegistration=null;
+ let exportController=null, exportDownloadUrl=null;
+-const events=[],metrics={version:'0.3.51',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
++const events=[],metrics={version:'0.3.52',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
+ function log(type,detail={}){events.push({time:new Date().toISOString(),type,...detail});if(events.length>120)events.shift();}
+ function status(s){$('status').textContent=s;}
+ let seekStart=0;
+@@ -274,6 +275,12 @@
+ window.addEventListener('keydown',e=>{if(session?.kind==='MMS'&&!['INPUT','BUTTON','SUMMARY'].includes(e.target.tagName)){e.preventDefault();key(e.keyCode,true);}});
+ window.addEventListener('keyup',e=>key(e.keyCode,false));
+ window.addEventListener('blur',()=>{for(let i=0;i<256;i++)key(i,false);});
++window.addEventListener('pagehide',()=>{
++ ++loadSerial;
++ closeLoad();
++ exportController?.abort();
++ stop();
++});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)stop('画面を離れたため停止しました');});
+ $('diagnostics').onclick=()=>{
+  const payload={...metrics,userAgent:navigator.userAgent,events},url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),a=document.createElement('a');
+--- a/public/converter-ui.js
++++ b/public/converter-ui.js
+@@ -39,8 +39,11 @@
+   v.muted=true;v.preload='metadata';v.playsInline=true;
+   try{
+    return await new Promise((resolve,reject)=>{
++    const leave=event=>{if(!event.persisted)finish(new DOMException('画面を閉じました','AbortError'));};
++    window.addEventListener('pagehide',leave);
+     const timer=setTimeout(()=>finish(Error('動画の解像度を取得できませんでした')),20000);
+     const finish=err=>{
++     window.removeEventListener('pagehide',leave);
+      clearTimeout(timer);v.onloadedmetadata=null;v.onerror=null;
+      err?reject(err):resolve({width:v.videoWidth,height:v.videoHeight});
+     };
+@@ -338,6 +341,10 @@
+  $('video-choose').onclick=()=>$('video-file').click();
+  $('video-file').onchange=()=>{const file=$('video-file').files[0];$('video-file').value='';selectFile(file);};
+  $('convert-tsl').onclick=start;
++ window.addEventListener('pagehide',()=>{
++  tuningController?.abort();
++  controller?.abort();
++ });
+  $('cancel-tsl').onclick=()=>{controller?.abort();$('converter-status').textContent='中止しています…';};
+  $('preview-tsl').onclick=async()=>{
+   if(!result||isExporting())return;
+--- a/public/index.html
++++ b/public/index.html
+@@ -1,7 +1,7 @@
+ <!doctype html>
+ <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101b22"><meta name="description" content="MAG画像、TSLテキストアニメ、M-MASLを一つのプレーヤーで。"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><title>TASL Archive Player — Windows ネイティブ版</title></head>
+ <body><main>
+-<header><div class="brand"><span class="brandmark">98</span><div><h1>TASL Archive Player</h1><p>Windows ネイティブ版 · v0.3.51 · モード5（輪郭と陰影）</p></div></div><button id="install" hidden>アプリを追加</button></header>
++<header><div class="brand"><span class="brandmark">98</span><div><h1>TASL Archive Player</h1><p>Windows ネイティブ版 · v0.3.52 · モード5（輪郭と陰影）</p></div></div><button id="install" hidden>アプリを追加</button></header>
+ <nav class="tabs" role="tablist" aria-label="機能"><button id="tab-player" role="tab" aria-controls="panel-player" aria-selected="true">プレーヤー</button><button id="tab-converter" role="tab" aria-controls="panel-converter" aria-selected="false" tabindex="-1">動画 → TSL</button></nav>
+ <div id="panel-player" role="tabpanel" aria-labelledby="tab-player">
+ <section class="viewer" aria-label="再生画面"><div id="stage"><canvas id="screen" width="640" height="400" aria-label="作品の表示"></canvas><div id="empty"><span class="format">PC-98 ARCHIVE</span><h2>あの頃の作品を、<br>もう一度。</h2><p>端末に保存したファイルを開いてください</p><button class="primary" id="open-empty">ファイルを開く</button></div></div><div class="caption"><strong id="filename">ファイル未選択</strong><span id="kind">MAG / TSL / MMS</span></div></section>
+@@ -57,5 +57,5 @@
+ <p>入力は最大2 GiB、7,200秒、約830万画素です。TSLの読み込み・書き出しは10,000フレーム・256 MiBまでです。</p>
+ <p>途中経過は16画面ごとに端末に保存します。再開するときは同じ動画を選んでください。TSLに音声は含まれません。ブラウザーでのMP4書き出しは300秒以内です。</p></details>
+ </section>
+-<footer><p><a href="https://pc98-archive-player-seven.vercel.app/windows/">最新版・変更履歴</a></p><p>モード1〜4はWindowsネイティブGPUを優先します。文字変換はDirectCompute、対応する画像認識はDirectML。GPUが使えない工程はCPUへ切り替えます。WebGPUは使用しません。</p><p>選んだ作品は端末内で処理します。</p><div class="footer-actions"><button id="demo">動作確認データ</button><span id="offline"></span><button id="update" hidden>更新を適用</button></div><details><summary>使い方・確認状況</summary><p>ZIPを展開してTASL-PC-Boost.exeを起動してください。この操作画面と変換処理はPC内で動作します。</p><p>MAGは画像表示、TSLとMMSは再生・停止に対応。MMSの操作ボタンは押している間だけキー入力します。バックグラウンドに移ると再生を停止します。</p><p>Windowsネイティブ版 v0.3.51。Windows 10・GTX 1050 Tiでモード4の文字照合と描画を検証。MP4は対応環境でNVENCを使い、利用できない場合はCPUで圧縮します。Windows 11・DirectML・NVENCの動作は未確認です。MAGの特殊機種モード、MMSの外部シナリオ呼び出しは未対応です。</p><button id="diagnostics">診断ログを保存</button></details></footer>
+-</main><script type="module" src="/app.js?v=0.3.51"></script></body></html>
++<footer><p><a href="https://pc98-archive-player-seven.vercel.app/windows/">最新版・変更履歴</a></p><p>モード1〜4はWindowsネイティブGPUを優先します。文字変換はDirectCompute、対応する画像認識はDirectML。GPUが使えない工程はCPUへ切り替えます。WebGPUは使用しません。</p><p>選んだ作品は端末内で処理します。</p><div class="footer-actions"><button id="demo">動作確認データ</button><span id="offline"></span><button id="update" hidden>更新を適用</button></div><details><summary>使い方・確認状況</summary><p>ZIPを展開してTASL-PC-Boost.exeを起動してください。この操作画面と変換処理はPC内で動作します。</p><p>MAGは画像表示、TSLとMMSは再生・停止に対応。MMSの操作ボタンは押している間だけキー入力します。バックグラウンドに移ると再生を停止します。</p><p>Windowsネイティブ版 v0.3.52。Windows 10・GTX 1050 Tiでモード4の文字照合と描画を検証。MP4は対応環境でNVENCを使い、利用できない場合はCPUで圧縮します。Windows 11・DirectML・NVENCの動作は未確認です。MAGの特殊機種モード、MMSの外部シナリオ呼び出しは未対応です。</p><button id="diagnostics">診断ログを保存</button></details></footer>
++</main><script type="module" src="/app.js?v=0.3.52"></script></body></html>
+--- a/public/video-to-tsl.js
++++ b/public/video-to-tsl.js
+@@ -72,7 +72,7 @@
+   metricsId=null;
+   // A per-frame report can exceed the keepalive byte budget on page exit.
+   fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+-   appVersion:'0.3.51',status:'interrupted',framesProcessed:metricFrames.length}),keepalive:true}).catch(()=>{});
++   appVersion:'0.3.52',status:'interrupted',framesProcessed:metricFrames.length}),keepalive:true}).catch(()=>{});
+  };
+  if(input.exactNative)window.addEventListener('pagehide',finishInterrupted);
+  try {
+@@ -284,7 +284,7 @@
+   let metricsUrl=null;
+   if(metricsId)try{
+    const r=await fetch('/api/metrics/'+metricsId+'/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+-    appVersion:'0.3.51',source:{name:file.name,bytes:file.size,width:video.videoWidth,height:video.videoHeight,duration:video.duration},
++    appVersion:'0.3.52',source:{name:file.name,bytes:file.size,width:video.videoWidth,height:video.videoHeight,duration:video.duration},
+     settings:options,plan,resumedFrom:resumeStart,totalConversionSeconds:(performance.now()-taskStarted)/1000,frames:metricFrames,status:'completed'})});
+    if(r.ok){metricsUrl=(await r.json()).url;metricsId=null;}
+   }catch{}
+--- a/public/pc-boost.js
++++ b/public/pc-boost.js
+@@ -1,3 +1,4 @@
++import {tabId} from './native-tab.js';
+ // The TSL is generated by the original browser converter, NEVER by another
+ // algorithm. Only GPU H.264/AAC packaging is delegated to local PC FFmpeg.
+ const ROOT='/api/mp4/jobs';
+@@ -36,7 +37,7 @@
+  onProgress({state:'uploading',message:'元動画をPC側へ転送中'});
+  const job=await json(ROOT,{method:'POST',body:file,signal,
+   headers:{'Content-Type':'application/octet-stream',
+-   'X-TASL-Plan':btoa(JSON.stringify(metadata))}
++   'X-TASL-Tab':tabId,'X-TASL-Plan':btoa(JSON.stringify(metadata))}
+  });
+  const url=ROOT+'/'+encodeURIComponent(job.id);
+  const onAbort=()=>{fetch(url+'/cancel',{method:'POST',keepalive:true}).catch(()=>{});};

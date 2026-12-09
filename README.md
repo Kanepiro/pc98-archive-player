@@ -1,13 +1,17 @@
-# TASL Archive Player Boost v0.3.51
+# TASL Archive Player Boost v0.3.52
 
 - [スマートフォン版を開く（Web/PWA）](https://pc98-archive-player-seven.vercel.app/mobile/)
-- [Windows x64版 v0.3.51をダウンロード（ZIP）](https://github.com/Kanepiro/pc98-archive-player/releases/download/windows-v0.3.51/TASL-PC-Boost-v0.3.51-Windows-x64.zip)
-- [正式リリース・SHA-256・ソース](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.51) ／ [更新履歴](CHANGELOG.md) ／ [検証結果](RELEASE-v0.3.51.md)
-- [旧版 v0.3.50](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.50)
+- [Windows x64版 v0.3.52をダウンロード（ZIP）](https://github.com/Kanepiro/pc98-archive-player/releases/download/windows-v0.3.52/TASL-PC-Boost-v0.3.52-Windows-x64.zip)
+- [正式リリース・SHA-256・ソース](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.52) ／ [更新履歴](CHANGELOG.md) ／ [検証結果](RELEASE-v0.3.52.md)
+- [旧版 v0.3.51](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.51)
 
 MAG・TSL・MMSの再生、動画からTSL文字アニメーションへの変換、MP4出力に対応するフリーウェアです。素材は端末内で処理します。
 
-v0.3.51では画面比率を5種類に整理し、TSLの読み込み進捗を表示します。読み書きの上限は256 MiB・10,000フレームです。[TSLの対応仕様](TSL-COMPATIBILITY.md)
+Windows版では最後のTASLタブを閉じると約7秒後に専用サーバーと変換エンジンが終了します。再読み込みやタブ切り替えでは終了しません。起動後90秒以内に画面が接続しない場合も終了します。
+
+Web/PWA版では画面を閉じると変換、読み込み、MP4出力、再生を中断します。オフラインキャッシュと保存済みの再開データは維持します。
+
+出力設定は5種類で、TSLの読み込み進捗を表示します。読み書きの上限は256 MiB・10,000フレームです。[TSLの対応仕様](TSL-COMPATIBILITY.md)
 
 「MP4へ自動変換」は初期設定がOFFで、選択は1回の変換だけに適用されます。
 

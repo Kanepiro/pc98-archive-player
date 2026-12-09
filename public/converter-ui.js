@@ -33,8 +33,11 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   v.muted=true;v.preload='metadata';v.playsInline=true;
   try{
    return await new Promise((resolve,reject)=>{
+    const leave=event=>{if(!event.persisted)finish(new DOMException('画面を閉じました','AbortError'));};
+    window.addEventListener('pagehide',leave);
     const timer=setTimeout(()=>finish(Error('動画の解像度を取得できませんでした')),20000);
     const finish=err=>{
+     window.removeEventListener('pagehide',leave);
      clearTimeout(timer);v.onloadedmetadata=null;v.onerror=null;
      err?reject(err):resolve({width:v.videoWidth,height:v.videoHeight});
     };
@@ -295,6 +298,10 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  $('video-choose').onclick=()=>$('video-file').click();
  $('video-file').onchange=()=>{const file=$('video-file').files[0];$('video-file').value='';selectFile(file);};
  $('convert-tsl').onclick=start;
+ window.addEventListener('pagehide',()=>{
+  tuningController?.abort();
+  controller?.abort();
+ });
  $('cancel-tsl').onclick=()=>{controller?.abort();$('converter-status').textContent='中止しています…';};
  $('preview-tsl').onclick=async()=>{
   if(!result||isExporting())return;

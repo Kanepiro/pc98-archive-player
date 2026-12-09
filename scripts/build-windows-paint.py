@@ -37,6 +37,9 @@ with zipfile.ZipFile(args.source_zip) as source:
             source.extract(item, out)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.49.patch")], cwd=stage, check=True)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.51.patch")], cwd=stage, check=True)
+subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.52.patch")], cwd=stage, check=True)
+shutil.copyfile(patches / "lifetime.py", stage / "native-boost/lifetime.py")
+shutil.copyfile(patches / "native-tab.js", stage / "public/native-tab.js")
 for name in json.loads((patches / "common.json").read_text("utf-8")):
     shutil.copyfile(root / name, stage / name)
 for file in (root / "public").glob("paint-*"):

@@ -15,5 +15,8 @@
   "public/tsl-shift-grid.js",
   "public/tsl-export-worker.js",
   "public/windows/index.html",
-  "public/mobile/changelog.html"
+  "public/mobile/changelog.html",
+  "tests/tsl-boundary.mjs",
+  "tests/converter.test.mjs",
+  "tests/output-presets.test.mjs"
 ]
