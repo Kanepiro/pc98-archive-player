@@ -25,14 +25,16 @@ export function validateSmallOffsets(lines,width,height,bytes,cell){
  }
  return bytes;
 }
-export function parseSmallPositions(header,frames,width,height,cell){
+export function parseSmallPositions(header,frames,width,height,cell,onPosition){
  const entries=header.split('\n').filter(l=>l.startsWith('# TASL_MODE4_OFFSETS '));
  if(!entries.length)return null;if(entries.length!==frames.length)throw Error('文字位置の画面数が不正です');
  const out=new Array(frames.length);
+ let done=0;
  for(const line of entries){
   const m=line.match(/^# TASL_MODE4_OFFSETS (\d+) ([A-Za-z0-9+/=]+)$/);if(!m)throw Error('文字位置ヘッダーが不正です');
   const n=Number(m[1]);if(n>=frames.length||out[n])throw Error('文字位置の画面番号が不正です');
   out[n]=validateSmallOffsets(frames[n].split('\n'),width,height,decodeOffsets(m[2],width*height),cell);
+  onPosition?.(++done);
  }
  return out;
 }

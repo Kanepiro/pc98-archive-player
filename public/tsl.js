@@ -1,3 +1,4 @@
+import {MAX_FRAMES,FRAME_LIMIT,checkTslBytes} from './tsl-limits.js';
 import {parseShiftHeader,parseShiftPositions,validateShiftFrame,drawShiftGrid} from './tsl-shift-grid.js';
 import {drawHalftone} from './tsl-halftone-raster.js';
 import {halftoneColumns} from './tsl-halftone.js';
@@ -35,8 +36,31 @@ function validateDirectives(header){
 }
 // Adapted from the user's TSL_Viewer.html. Timing uses an absolute clock.
 export function parseTSL(text){
- text=text.replace(/\r\n?/g,'\n').replace(/\x1a+$/,'');
- const chunks=text.split(/^\x0c[^\n]*\n/gm);
+ return parseSections(text.replace(/\r\n?/g,'\n').replace(/\x1a+$/,'').split(/^\x0c[^\n]*\n/gm));
+}
+// CP932 trail bytes cannot contain CR, LF or FF. Decode each page separately
+// to avoid several simultaneous full-size decoded copies on mobile devices.
+export function parseTSLBytes(input,report){
+ const bytes=input instanceof Uint8Array?input:new Uint8Array(input);
+ checkTslBytes(bytes.byteLength);
+ const decoder=new TextDecoder('shift_jis'),chunks=[];
+ const decode=(start,end)=>decoder.decode(bytes.subarray(start,end)).replace(/\r\n?/g,'\n');
+ let start=0;
+ for(let i=bytes.indexOf(12);i>=0;i=bytes.indexOf(12,i+1)){
+  if(i&&bytes[i-1]!==10&&bytes[i-1]!==13)continue;
+  let end=i+1;
+  while(end<bytes.length&&bytes[end]!==10&&bytes[end]!==13)end++;
+  if(end===bytes.length)break;
+  chunks.push(decode(start,i));
+  if(chunks.length>MAX_FRAMES+2)throw Error(FRAME_LIMIT);
+  if(bytes[end]===13&&bytes[end+1]===10)end++;
+  start=end+1;i=end;
+  report?.('ページ解析',25+25*start/bytes.length);
+ }
+ chunks.push(decode(start,bytes.length).replace(/\x1a+$/,''));
+ return parseSections(chunks,report);
+}
+function parseSections(chunks,report){
  if(chunks.length<4)throw Error('TSLの改ページ区切りがありません');
  validateDirectives(chunks[0]);
  const halftoneTag=chunks[0].match(/^# TASL_HALFTONE_PROFILE (\d+)$/m);
@@ -58,17 +82,27 @@ export function parseTSL(text){
   if(hdr.length<6)hdr.push(val.split('#')[0].trim().split(/\s+/)[0]);else names.push(val);
  }
  const count=Number(hdr[1]),width=Number(hdr[2]),height=Number(hdr[3]);
- if(!Number.isInteger(count)||count<1||count>10000||!Number.isInteger(width)||width<1||width>(mode4CellSize?512:native16?480:200)||!Number.isInteger(height)||height<1||height>(mode4CellSize?256:native16?240:100))throw Error('TSLの画面数またはサイズが不正です');
+ if(count>MAX_FRAMES||chunks.length>MAX_FRAMES+3)throw Error(FRAME_LIMIT);
+ if(!Number.isInteger(count)||count<1||!Number.isInteger(width)||width<1||width>(mode4CellSize?512:native16?480:200)||!Number.isInteger(height)||height<1||height>(mode4CellSize?256:native16?240:100))throw Error('TSLの画面数またはサイズが不正です');
  if(chunks.length<count+3)throw Error('TSLの画面データが不足しています');
- const frames=chunks.slice(2,2+count).map(s=>{
-  const lines=s.replace(/\n+$/,'');
-  return Number(hdr[0])<1.04?lines.split('\n').filter(line=>line!==''&&!line.startsWith('#')).join('\n'):lines;
- });
- if(halftoneProfile){if(mode4CellSize||mode4Cell120)throw Error('描画方式が重複しています');for(const f of frames){const rows=f.split('\n');if(rows.length!==height||rows.some(r=>halftoneColumns(r)!==width))throw Error('モード2画面が不正です');}}
+ const frames=[];
+ if(halftoneProfile&&(mode4CellSize||mode4Cell120))throw Error('描画方式が重複しています');
  if(shift.shiftProfile&&(width!==shift.width||height!==shift.height||!timing))throw Error('モード6グリッドまたは時刻指定が不正です');
- if(mode4CellSize)for(const frame of frames)(shift.shiftProfile?validateShiftFrame:validate60)(frame.split("\n"),width,height);
- if(mode4Cell120)for(const frame of frames)validateGridFrame(frame.split('\n'),width,height);
- const mode4Offsets=mode4CellSize?(shift.shiftProfile?parseShiftPositions:parsePositions)(chunks[0],frames,width,height,mode4CellSize):null;
+ for(let i=0;i<count;i++){
+  let frame=chunks[i+2].replace(/\n+$/,'');
+  chunks[i+2]=null;
+  if(Number(hdr[0])<1.04)frame=frame.split('\n').filter(line=>line!==''&&!line.startsWith('#')).join('\n');
+  if(halftoneProfile){
+   const rows=frame.split('\n');
+   if(rows.length!==height||rows.some(r=>halftoneColumns(r)!==width))throw Error('モード2画面が不正です');
+  }
+  if(mode4CellSize)(shift.shiftProfile?validateShiftFrame:validate60)(frame.split('\n'),width,height);
+  if(mode4Cell120)validateGridFrame(frame.split('\n'),width,height);
+  frames.push(frame);
+  report?.('画面の検証',50+(mode4CellSize?10:24)*(i+1)/count);
+ }
+ const onPosition=report?done=>report('文字位置の検証',60+14*done/count):undefined;
+ const mode4Offsets=mode4CellSize?(shift.shiftProfile?parseShiftPositions:parsePositions)(chunks[0],frames,width,height,mode4CellSize,onPosition):null;
  const schedule=[],waits=[];let duration=0,scriptLoop=false;
  for(const line of chunks[1].split('\n')){
   const match=line.split('#')[0].trim().match(/^(\d+)\s+(\d+)$/);if(!match)continue;

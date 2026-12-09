@@ -1,20 +1,22 @@
+import {loadTSL,closeLoad,progress} from './tsl-load.js';
+import {MAX_TSL_BYTES,BYTE_LIMIT} from './tsl-limits.js';
 import {ensureSmallAtlas} from './tsl-mode4-small.js';
 import {ensureShiftAtlas,shiftPixelCoverage} from './tsl-shift-grid.js';
 import {ensureHalftoneAtlas} from './tsl-halftone-raster.js';
 import {formatSeconds} from './tsl-time.js';
 import {ensureMode4Atlas as ensure60,mode4Cell,isMode4Grid} from './tsl-mode4.js';
-import {ensureTaslFont,assertTaslGlyphs} from './tasl-font.js';
+import {ensureTaslFont} from './tasl-font.js';
 import {setupImmersive} from './immersive.js';
 import {setupConverter} from './converter-ui.js';
 import {decodeMAG} from './mag.js';
 import {ensureMode4Atlas} from './tsl-mode4-grid.js';
-import {parseTSL,tslFrameAt,drawTSL} from './tsl.js';
+import {tslFrameAt,drawTSL} from './tsl.js';
 import {exportMP4,mp4Name} from './mp4-export.js';
 import {exportTslInWorker} from './tsl-export-controller.js';
 const $=id=>document.getElementById(id),canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false});
 let current=null,session=null,serial=0,loadSerial=0,frameRequest=0,installPrompt=null,swRegistration=null;
 let exportController=null, exportDownloadUrl=null;
-const events=[],metrics={version:'0.3.50',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
+const events=[],metrics={version:'0.3.51',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
 function log(type,detail={}){events.push({time:new Date().toISOString(),type,...detail});if(events.length>120)events.shift();}
 function status(s){$('status').textContent=s;}
 let seekStart=0;
@@ -87,21 +89,30 @@ function failure(e){
 }
 async function openFile(file){
  if(exportController)return;
+ closeLoad();
+ const loading=/\.tsl$/i.test(file?.name);
+ if(loading)progress('読み込み',0);
  const id=++loadSerial;stop();seekStart=0;current=null;buttons();status('読み込み中…');
  if(exportDownloadUrl)URL.revokeObjectURL(exportDownloadUrl);
  exportDownloadUrl=null;$('mp4-download').hidden=true;
  try{
-  if(!file||file.size>256*1024*1024)throw Error('256MiB以下のファイルを選んでください');
+  if(!file||file.size>MAX_TSL_BYTES)throw Error(loading?BYTE_LIMIT:'256 MiB以下のファイルを選んでください');
   if(file.size>128*1024*1024&&/\.mms$/i.test(file.name)){
    const magic=new TextDecoder().decode(await file.slice(0,8).arrayBuffer());
    if(magic!=='MAKI02  ')throw Error('MMSファイルの上限は128 MiBです');
   }
-  const bytes=await file.arrayBuffer();if(id!==loadSerial)return;
-  const head=String.fromCharCode(...new Uint8Array(bytes,0,Math.min(16,bytes.byteLength))),ext=file.name.split('.').pop().toUpperCase();
-  let kind,data;
+  const head=await file.slice(0,8).text(),ext=file.name.split('.').pop().toUpperCase();
+  if(id!==loadSerial)return;
+  let kind,data,bytes;
+  if(!loading||head.startsWith('MAKI02  ')){
+   bytes=await file.arrayBuffer();
+   if(id!==loadSerial)return;
+  }
   if(head.startsWith('MAKI02  ')){kind='MAG';data=decodeMAG(bytes);}
   else if(ext==='MMS'){kind='MMS';}
-  else if(ext==='TSL'){kind='TSL';data=parseTSL(new TextDecoder('shift_jis').decode(bytes));await ensureTaslFont();if(data.halftoneProfile)await ensureHalftoneAtlas(data.native16);if(data.shiftProfile)await ensureShiftAtlas(data.mode4CellSize);else if(data.mode4CellSize===20)await ensureSmallAtlas(20);else if(isMode4Grid(data))await ensure60(mode4Cell(data));if(data.mode4Cell120)await ensureMode4Atlas();for(const frame of data.frames)assertTaslGlyphs(frame);if(id!==loadSerial)return;}
+  else if(ext==='TSL'){kind='TSL';({data,bytes}=await loadTSL(file));
+   if(id!==loadSerial)return;
+   await ensureTaslFont();if(data.halftoneProfile)await ensureHalftoneAtlas(data.native16);if(data.shiftProfile)await ensureShiftAtlas(data.mode4CellSize);else if(data.mode4CellSize===20)await ensureSmallAtlas(20);else if(isMode4Grid(data))await ensure60(mode4Cell(data));if(data.mode4Cell120)await ensureMode4Atlas();if(id!==loadSerial)return;}
   else throw Error('MAG・TSL・MMSのいずれかを選んでください');
   if(kind==='TSL')$('tsl-seek').max=data.duration;
   current={kind,data,bytes,name:file.name};Object.assign(metrics,{kind,filename:file.name,frames:0,seconds:0,underruns:0,gapSamples:0});
@@ -111,8 +122,12 @@ async function openFile(file){
   if(kind==='MAG'){paint({width:data.width,height:data.height,pixels:data.rgba.buffer});ratio(data.width,data.height*data.pixelAspect);status(data.width+' × '+data.height+' / '+data.colors+'色');}
   else if(kind==='TSL'){drawTSL(canvas,data,tslFrameAt(data,0),tslAppearance());ratio(canvas.width,canvas.height);status('再生できます（TSLには音声がありません）');}
   else status('再生できます');
+  if(kind==='TSL'){
+   progress('読み込み完了',100);
+   setTimeout(()=>{if(id===loadSerial)closeLoad();},250);
+  }else closeLoad();
   buttons();log('open',{name:file.name,kind,size:file.size});
- }catch(e){if(id===loadSerial){
+ }catch(e){if(id===loadSerial){closeLoad();
   current=null;$('empty').hidden=false;$('filename').textContent='ファイル未選択';
   $('kind').textContent='MAG / TSL / MMS';$('keys').hidden=true;
   $('volume').disabled=true;$('loop').disabled=true;clock(0);
@@ -249,7 +264,7 @@ $('export-mp4').onclick=async()=>{
 $('cancel-mp4').onclick=()=>{exportController?.abort();status('MP4変換を中止しています…');};
 $('volume').oninput=()=>{if(session?.gain)session.gain.gain.setTargetAtTime(Number($('volume').value)/100,session.audio.currentTime,.015);};
 $('fullscreen').onclick=()=>{const p=document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen?.();p?.catch(e=>status('全画面表示: '+e.message));};
-$('demo').onclick=async()=>{const request=++loadSerial;try{const r=await fetch('/ContinuityTest.MMS');if(!r.ok)throw Error('動作確認データを取得できません');const bytes=await r.arrayBuffer();if(request===loadSerial&&!exportController)await openFile(new File([bytes],'ContinuityTest.MMS'));}catch(e){if(request===loadSerial)failure(e);}};
+$('demo').onclick=async()=>{closeLoad();const request=++loadSerial;try{const r=await fetch('/ContinuityTest.MMS');if(!r.ok)throw Error('動作確認データを取得できません');const bytes=await r.arrayBuffer();if(request===loadSerial&&!exportController)await openFile(new File([bytes],'ContinuityTest.MMS'));}catch(e){if(request===loadSerial)failure(e);}};
 function key(code,down){session?.worker?.postMessage({type:'key',key:code,down});}
 for(const b of document.querySelectorAll('[data-key]')){
  const code=Number(b.dataset.key);

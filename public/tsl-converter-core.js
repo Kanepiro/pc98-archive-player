@@ -10,8 +10,8 @@ import {artisanColumns,encodeArtisanFrame} from './tsl-artisan.js';
 import {validateGridFrame,encodeGridFrame} from './tsl-mode4-grid.js';
 import {validateGridFrame as validate60,encodeGridFrame as encode60} from './tsl-mode4-grid60.js';
 export const CANDIDATE_RAMP = ' .:|/(%YVO8D@0#$';
-export const MAX_FRAMES = 10000;
-export const MAX_OUTPUT_BYTES = 192 * 1024 * 1024;
+import {MAX_FRAMES,MAX_TSL_BYTES as MAX_OUTPUT_BYTES,BYTE_LIMIT,FRAME_LIMIT} from './tsl-limits.js';
+export {MAX_FRAMES,MAX_OUTPUT_BYTES};
 export const DEFAULTS = Object.freeze({width:79,height:27,fps:10,brightness:0,contrast:1,gamma:1,edge:.6,conversionMode:'legacy',native16:false});
 export function optionsFor(input={}) {
  const o={...DEFAULTS,...input};
@@ -30,17 +30,20 @@ export function makePlan(duration,input={}) {
  const o=optionsFor(input);
  if(!Number.isFinite(duration)||duration<=0||duration>7200)throw Error('動画は0秒より長く、7200秒以内にしてください');
  const totalTicks=Math.max(1,Math.round(duration*60));
- const offsetBytes=o.conversionMode==='paint'?4*Math.ceil(o.width*o.height/3)+28:0;
- const bytesPerFrame=(o.width+2)*o.height+3+24+offsetBytes;
- const capacity=Math.min(MAX_FRAMES,Math.floor((MAX_OUTPUT_BYTES-4096)/bytesPerFrame));
- if((o.outputWidth||isMode4Grid(o)||o.mode4Cell120)&&Math.ceil(duration*o.fps)>capacity)throw Error('指定fpsの全フレームをTSLに保存できる上限を超えています。動画を分割してください');
- const count=Math.min(capacity,totalTicks,Math.max(1,Math.ceil(duration*o.fps)));
+ const count=Math.max(1,Math.ceil(duration*o.fps));
+ if(count>MAX_FRAMES)throw Error('指定fpsでは'+FRAME_LIMIT+'。動画を分割してください');
  const steps=Array.from({length:count},(_,i)=>{
   const start=Math.round(i*totalTicks/count),end=Math.round((i+1)*totalTicks/count);
   return {time:(isMode4Grid(o)||o.mode4Cell120)?i/o.fps:start/60,ticks:end-start};
  });
- return {...o,steps,totalTicks,count,sourceDuration:duration,duration:totalTicks/60,effectiveFps:count/duration,
-  estimatedBytes:count*bytesPerFrame+4096,reduced:count<Math.ceil(duration*o.fps)};
+ const plan={...o,steps,totalTicks,count,sourceDuration:duration,duration:totalTicks/60,effectiveFps:count/duration,reduced:false};
+ const {header,schedule}=tslPrefix(plan,[]);
+ const bytes=header.length+schedule.length+1+count*((o.width+2)*o.height+3);
+ if(bytes>MAX_OUTPUT_BYTES)throw Error('指定fpsでは'+BYTE_LIMIT+'。動画を分割してください');
+ // The position block is optional. Use its exact encoded length for the estimate.
+ const positions=isMode4Grid(o)?steps.reduce((n,_,i)=>n+('# TASL_MODE4_OFFSETS '+i+' \r\n').length+4*Math.ceil(o.width*o.height/3),0):0;
+ return {...plan,estimatedBytes:bytes+positions};
+
 }
 export function portraitGrid(aspect=9/16,columns=90) {
  if(!Number.isFinite(aspect)||aspect<.25||aspect>1||!Number.isInteger(columns)||columns<4||columns>160)throw Error('縦画面の比率または文字数が不正です');
@@ -173,8 +176,13 @@ export function tslName(name,conversionMode='legacy') {
  const stem=String(name||'video').replace(/\.[^.]+$/,'').replace(/[\x00-\x1f\\/]/g,'_');
  return (stem||'video')+(conversionMode==='quality'?'_Mode3':conversionMode==='halftone'?'_Mode2':conversionMode==='paint'?'_Mode5':conversionMode==='artisan'?'_Mode4':'')+'.TSL';
 }
+function tslPrefix(p,offsets){
+  const header=['1.08',p.count,p.width,p.height,1,-1,p.conversionMode==='quality'?'Video conversion - Quality':p.conversionMode==='halftone'?'Video conversion - Halftone':p.conversionMode==='paint'?'Video conversion - Closed Fill':p.conversionMode==='artisan'?'Video conversion - AA Artisan':'Video conversion',...(p.outputWidth?['# TASL_OUTPUT_SIZE '+p.outputWidth+' '+p.outputHeight]:[]),...(p.native16?['# PC98_FONT_16X16']:[]),...(p.conversionMode==='halftone'?['# TASL_HALFTONE_PROFILE 2001']:[]),...(isMode4Grid(p)?[p.conversionMode==='paint'?['# TASL_SHIFT_GRID 2',mode4Cell(p),p.shiftWidth??p.width*mode4Cell(p)/2,p.shiftHeight??p.height*mode4Cell(p)].join(' '):'# TASL_MODE4_CELL'+mode4Cell(p),'# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),...positionHeader(offsets,p.width*p.height),...(p.mode4Cell120?['# TASL_MODE4_CELL120','# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),'\f'].join('\r\n')+'\r\n';
+  const schedule=p.steps.map((s,i)=>(i+1)+' '+s.ticks+'\r\n').join('')+'0 0\r\n\f\r\n';
+  return {header,schedule};
+}
 export class TSLWriter {
- constructor(plan) {this.plan=plan;this.parts=[];this.batch=[];this.offsets=[];this.size=0;this.frames=0;}
+ constructor(plan) {if(plan.count>MAX_FRAMES)throw Error(FRAME_LIMIT);this.plan=plan;this.parts=[];this.batch=[];this.offsets=[];this.size=0;this.frames=0;}
  append(frame,offsets=null) {
   const lines=frame.split('\r\n');lines.pop();
   const quality=this.plan.conversionMode==='quality',halftone=this.plan.conversionMode==='halftone',artisan=this.plan.conversionMode==='artisan';
@@ -188,9 +196,10 @@ export class TSLWriter {
     halftoneColumns(x)!==this.plan.width:
     x.length!==this.plan.width||[...x].some(c=>!CANDIDATE_RAMP.includes(c))))
    throw Error('画面データが不正です');
+  if(this.frames>=MAX_FRAMES)throw Error(FRAME_LIMIT);
   if(this.frames>=this.plan.count)throw Error('画面数が多すぎます');
   const part=paint?encodeShiftFrame(lines):isMode4Grid(this.plan)?encode60(lines):this.plan.mode4Cell120?encodeGridFrame(lines):artisan?encodeArtisanFrame(lines):quality?encodeQualityFrame(lines):halftone?encodeHalftoneFrame(lines):frame+'\f\r\n';this.size+=part.length;
-  if(this.size>MAX_OUTPUT_BYTES-4096-this.plan.count*24)throw Error('出力サイズ上限を超えました');
+  if(this.size>MAX_OUTPUT_BYTES)throw Error(BYTE_LIMIT);
   if(isMode4Grid(this.plan)){
    const positions=offsets?(paint?validateShiftOffsets:validateOffsets)(lines,this.plan.width,this.plan.height,offsets,mode4Cell(this.plan)):null;
    this.offsets.push(positions);if(positions)part.mode4Offsets=positions;
@@ -202,7 +211,9 @@ export class TSLWriter {
  resumeChunk(chunk) {
   if(!chunk||chunk.start!==this.frames||!Number.isInteger(chunk.count)||chunk.count<1||!(chunk.blob instanceof Blob))
    throw Error('途中保存データの順序が不正です');
-  if(this.frames+chunk.count>this.plan.count||this.size+chunk.blob.size>MAX_OUTPUT_BYTES-4096-this.plan.count*24)
+  if(this.frames+chunk.count>MAX_FRAMES)throw Error(FRAME_LIMIT);
+  if(this.size+chunk.blob.size>MAX_OUTPUT_BYTES)throw Error(BYTE_LIMIT);
+  if(this.frames+chunk.count>this.plan.count)
    throw Error('途中保存データが出力上限を超えています');
   if(isMode4Grid(this.plan)){
    if(this.plan.conversionMode==='paint'&&(!chunk.mode4Offsets||chunk.mode4Offsets.some(x=>!x)))throw Error('モード5の途中保存に文字位置がありません');
@@ -213,8 +224,7 @@ export class TSLWriter {
  }
  finish() {
   if(this.frames!==this.plan.count)throw Error('画面データが不足しています');
-  const p=this.plan,header=['1.08',p.count,p.width,p.height,1,-1,p.conversionMode==='quality'?'Video conversion - Quality':p.conversionMode==='halftone'?'Video conversion - Halftone':p.conversionMode==='paint'?'Video conversion - Closed Fill':p.conversionMode==='artisan'?'Video conversion - AA Artisan':'Video conversion',...(p.outputWidth?['# TASL_OUTPUT_SIZE '+p.outputWidth+' '+p.outputHeight]:[]),...(p.native16?['# PC98_FONT_16X16']:[]),...(p.conversionMode==='halftone'?['# TASL_HALFTONE_PROFILE 2001']:[]),...(isMode4Grid(p)?[p.conversionMode==='paint'?['# TASL_SHIFT_GRID 2',mode4Cell(p),p.shiftWidth??p.width*mode4Cell(p)/2,p.shiftHeight??p.height*mode4Cell(p)].join(' '):'# TASL_MODE4_CELL'+mode4Cell(p),'# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),...positionHeader(this.offsets,p.width*p.height),...(p.mode4Cell120?['# TASL_MODE4_CELL120','# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),'\f'].join('\r\n')+'\r\n';
-  const schedule=p.steps.map((s,i)=>(i+1)+' '+s.ticks+'\r\n').join('')+'0 0\r\n\f\r\n';
-  const result=new Blob([header,schedule,...this.parts,...this.batch,'\x1a'],{type:'application/octet-stream'});if(result.size>MAX_OUTPUT_BYTES)throw Error('出力サイズ上限を超えました');return result;
+  const {header,schedule}=tslPrefix(this.plan,this.offsets);
+  const result=new Blob([header,schedule,...this.parts,...this.batch,'\x1a'],{type:'application/octet-stream'});if(result.size>MAX_OUTPUT_BYTES)throw Error(BYTE_LIMIT);return result;
  }
 }

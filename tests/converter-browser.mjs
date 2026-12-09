@@ -30,7 +30,7 @@ try{
  assert.equal(await page.locator('#convert-tsl').isDisabled(),true);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await choose('short.mp4');const short=await download();
- assert.equal(short.name,'short.TSL');assert.equal(short.data.width,75);assert.equal(short.data.height,67);assert.ok(short.data.frames.length>=20);assert.ok(Math.abs(short.data.duration-2.033)<1/60);
+ assert.equal(short.name,'short.TSL');assert.equal(short.data.width,72);assert.equal(short.data.height,64);assert.ok(short.data.frames.length>=20);assert.ok(Math.abs(short.data.duration-2.033)<1/60);
  results.short={frames:short.data.frames.length,duration:short.data.duration,bytes:short.bytes};
  results.ramp=await page.evaluate(async()=>{const m=await import('/video-to-tsl.js');return m.calibrateRamp();});
  await page.screenshot({path:'verification/private/converter-complete.png',fullPage:true});
@@ -69,8 +69,8 @@ try{
  results.long={sourceSeconds:600,frames:long.data.frames.length,elapsedSeconds:(Date.now()-began)/1000,bytes:long.bytes};
  await choose('portrait.webm');const webm=await download();assert.ok(Math.abs(webm.data.duration-1)<1/60);
  results.checks.push('WebM VP9 decoding');
- await page.selectOption('#video-mode','screen');await choose('short.mp4');const tall=await download();
- assert.notEqual(tall.data.width,short.data.width);assert.ok(Math.abs(tall.data.width*.5/tall.data.height-390/844)<.005);
+ assert.equal(await page.locator('#video-mode option').count(),5);await page.selectOption('#video-mode','portrait');await choose('short.mp4');const tall=await download();
+ assert.deepEqual([tall.data.outputWidth,tall.data.outputHeight],[1080,1920]);assert.ok(Math.abs(tall.data.width*.5/tall.data.height-9/16)<.005);
  await page.click('#preview-tsl-full');await page.waitForTimeout(2400);
  const box=await page.locator('#stage').boundingBox(),viewport=await page.evaluate(()=>({w:innerWidth,h:innerHeight}));
  assert.ok(box.width>=viewport.w*.99&&box.height>=viewport.h*.99);
@@ -85,7 +85,7 @@ try{
  const fallback=await page.locator('#stage').boundingBox();assert.ok(fallback.height>=844*.99&&fallback.width>=390*.99);
  await page.screenshot({path:'verification/private/portrait-viewport.png'});
  await page.locator('#stage').dispatchEvent('pointerdown');await page.click('#exit-immersive');await page.click('#tab-converter');
- results.portrait={width:tall.data.width,height:tall.data.height,viewport,stage:box,aspectError:Math.abs(tall.data.width*.5/tall.data.height-390/844)};
+ results.portrait={width:tall.data.width,height:tall.data.height,viewport,stage:box,aspectError:Math.abs(tall.data.width*.5/tall.data.height-9/16)};
  results.checks.push('9:16 and device-ratio TSL; native/fallback fullscreen uses shared canvas without glyph distortion');
  await context.setOffline(true);await page.reload();await page.click('#tab-converter');await choose('short.mp4');await download();
  results.checks.push('Offline reload, local MP4 conversion and download');await context.setOffline(false);

@@ -4,7 +4,7 @@ import {mode4Grid,mode4Engine,mode4Cell,isMode4Grid} from './tsl-mode4.js';
 import {formatSeconds} from './tsl-time.js';
 import {convertVideo} from './video-to-tsl.js';
 import {analyzeVideoTone} from './tsl-auto-settings.js';
-import {tslName,portraitGridForPixels,landscapeGridForPixels,native16PortraitGrid,native16LandscapeGrid,pc98GridFromPixels} from './tsl-converter-core.js';
+import {tslName,pc98GridFromPixels} from './tsl-converter-core.js';
 import {fileIdentity,readCheckpointSummary} from './tsl-checkpoint.js';
 import {exportTslInWorker} from './tsl-export-controller.js';
 export function setupConverter({openPreview,stopPlayback,isExporting,enterImmersive}) {
@@ -127,10 +127,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   }
   const native16=$('video-font-render').value==='native16';
   const pixels=Number($('video-font-px').value);
-  if(preset)return presetGrid(mode,pixels,native16);
-  if(mode==='landscape')return native16?native16LandscapeGrid():landscapeGridForPixels(pixels);
-  const aspect=mode==='screen'?Math.min(screen.width,screen.height)/Math.max(screen.width,screen.height):9/16;
-  return native16?native16PortraitGrid(aspect):portraitGridForPixels(aspect,pixels);
+  return presetGrid(mode,pixels,native16);
  }
  function selectFile(file){
   if(!file||controller||tuningController||isExporting())return;
@@ -346,7 +343,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   }
   try{
    const pixels=Number($('video-font-px').value),grid=selectedGrid();
-   const note=(outputPreset(mode)?(mode==='portrait-3x4'?'縦3:4・1080×1440px。':'横4:3・1440×1080px。'):mode==='landscape'?'横16:9・文字は回転しません。':'縦画面の文字アニメです。')+(quality?'モード3：XDoG・線追跡・字形照合と時間方向の安定化で映像を文字化。':halftone?'モード2：空白・句点「。」・「ｏ」「Ｏ」「◎」の5階調で網点風に変換。':'モード1：従来の濃淡変換。');
+   const note=$('video-mode').selectedOptions[0].textContent+'。'+(quality?'モード3：XDoG・線追跡・字形照合と時間方向の安定化で映像を文字化。':halftone?'モード2：空白・句点「。」・「ｏ」「Ｏ」「◎」の5階調で網点風に変換。':'モード1：従来の濃淡変換。');
    $('layout-hint').textContent=native16
     ?`PC-98実寸：全角16×16ドット／半角8×16ドット → ${grid.width}列 × ${grid.height}行。フルHDで等倍描画または最近傍拡大。${note}実機のROM書体そのものではありません。`
     :`文字サイズ約${pixels}px → ${grid.width}列 × ${grid.height}行で生成（フルHD換算）。${note}Webプレーヤー向けです。`;

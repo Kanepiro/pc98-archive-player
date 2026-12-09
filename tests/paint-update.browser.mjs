@@ -30,7 +30,7 @@ try{
  });
  root=resolve('dist');await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
  await page.locator('#update').click({timeout:90000});
- await page.waitForFunction(()=>window.playerDiagnostics?.version==='0.3.50');
+ await page.waitForFunction(()=>window.playerDiagnostics?.version==='0.3.51');
  await context.setOffline(true);await page.reload();
  await page.click('#tab-converter');await page.selectOption('#video-style','paint');
  await page.selectOption('#video-mode4-size','20');await page.setInputFiles('#video-file',PAINT_CLIP);

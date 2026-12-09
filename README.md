@@ -1,15 +1,15 @@
-# TASL Archive Player Boost v0.3.50
+# TASL Archive Player Boost v0.3.51
 
-自宅版の固定20px・版2の40字格子と従来TSLの再生に対応します。[対応仕様と版履歴](TSL-COMPATIBILITY.md)
+- [スマートフォン版を開く（Web/PWA）](https://pc98-archive-player-seven.vercel.app/mobile/)
+- [Windows x64版 v0.3.51をダウンロード（ZIP）](https://github.com/Kanepiro/pc98-archive-player/releases/download/windows-v0.3.51/TASL-PC-Boost-v0.3.51-Windows-x64.zip)
+- [正式リリース・SHA-256・ソース](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.51) ／ [更新履歴](CHANGELOG.md) ／ [検証結果](RELEASE-v0.3.51.md)
+- [旧版 v0.3.50](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.50)
 
-動画をTSLに変換した後、同じ操作でMP4も作る場合は「MP4へ自動変換」をONにしてください。初期設定はOFFで、選択は1回の変換に適用されます。画面の再読み込みや再起動後はOFFになります。
+MAG・TSL・MMSの再生、動画からTSL文字アニメーションへの変換、MP4出力に対応するフリーウェアです。素材は端末内で処理します。
 
-MAG・TSL・MMSの再生、動画からTSL文字アニメーションへの変換、MP4出力に対応するフリーウェアです。Windowsネイティブ版とWeb/PWA版があります。素材は端末内で処理します。
+v0.3.51では画面比率を5種類に整理し、TSLの読み込み進捗を表示します。読み書きの上限は256 MiB・10,000フレームです。[TSLの対応仕様](TSL-COMPATIBILITY.md)
 
-- [Web/PWAを開く](https://pc98-archive-player-seven.vercel.app/mobile/)
-- [Windows版 v0.3.50](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.50)
-- [v0.3.50の更新内容と確認範囲](RELEASE-v0.3.50.md)
-- [旧版 v0.3.49](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.49)
+「MP4へ自動変換」は初期設定がOFFで、選択は1回の変換だけに適用されます。
 
 ## 使い方
 
@@ -19,13 +19,13 @@ WindowsはZIPを新しいフォルダーへ展開し、旧版を終了してか�
 
 自動補正は複数の場面を実際に文字変換して設定を選びます。手動設定も使用できます。変換途中のデータは16フレームごとに保存し、同じ動画を選び直して再開できます。TSLファイルには元動画の音声は保存しません。変換直後に元動画と合わせてMP4へ出力すると音声付きで保存できます。
 
-縦9:16・縦3:4・横16:9・横4:3・端末画面比率・PC-98向けを用意。旧TSLの読み込みに対応します。新しい40/30pxのTSLはv0.3.47以降を使用してください。
+縦9:16（1080×1920）・縦3:4（1080×1440）・横16:9（1920×1080）・横4:3（1440×1080）・PC-98実寸（非推奨）から選択します。TSLの読み書きは256 MiB（268,435,456バイト）・10,000フレームまでです。読み込み中は解析と検証の進み具合を表示します。旧TSLの読み込みに対応します。新しい40/30pxのTSLはv0.3.47以降を使用してください。
 
 PWAの「オフライン準備済み」表示後はアプリをオフラインで開けます。更新時に保存データを削除する必要はありません。Windows公開版は標準ポート39083、保存領域 `%LOCALAPPDATA%/TASL-Faithful-Boost` を従来どおり使用します。
 
 ## 対応状況
 
-Windows 10で配布画面と変換処理を個別に検証。配布EXEからの通し操作、Windows 11、Android/iOS実機、NVENCは未検証です。細線や淡色の輪郭は欠ける場合があり、自動補正の効果も素材に依存します。
+Windows上のChromeでWeb版とWindows版のEXE起動後の操作を検証しました。Windows 11、Android・iOS実機、NVENC出力は未検証です。細線や淡色の輪郭は欠ける場合があり、自動補正の効果も素材に依存します。
 
 Windowsは汎用x64/SSE2向け。利用できるGPU処理を実行時に選び、失敗時はCPUへ切り替えます。AVX/AVX2/FMA/SSE4を必須としません。MP4はH.264/8bit/yuv420p、AAC-LC、faststart。署名なしの実行ファイルです。
 

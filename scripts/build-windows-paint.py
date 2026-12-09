@@ -15,6 +15,7 @@ parser.add_argument("--runtime-zip", type=Path, required=True)
 parser.add_argument("--toolchain", type=Path, required=True, help="llvm-mingw-20241015-ucrt-x86_64")
 parser.add_argument("--out", type=Path, required=True, help="New directory inside this checkout")
 parser.add_argument("--patch", default="patch", help="GNU patch executable")
+parser.add_argument("--official", action="store_true", help="Label the verified public package as an official release")
 args = parser.parse_args()
 
 def sha(file):
@@ -35,6 +36,7 @@ with zipfile.ZipFile(args.source_zip) as source:
         if item.filename.startswith("windows/"):
             source.extract(item, out)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.49.patch")], cwd=stage, check=True)
+subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.51.patch")], cwd=stage, check=True)
 for name in json.loads((patches / "common.json").read_text("utf-8")):
     shutil.copyfile(root / name, stage / name)
 for file in (root / "public").glob("paint-*"):
@@ -74,9 +76,9 @@ version = json.loads((stage / "package.json").read_text("utf-8"))["version"]
 for name in ["README-RELEASE.txt", "はじめにお読みください.txt"]:
     file = release / name
     file.write_bytes(file.read_bytes().replace(b"0.3.49", version.encode()).replace(
-        b"Official public Boost release.", b"Local build for review."))
+        b"Official public Boost release.", b"Official public Boost release." if args.official else b"Local build for review."))
 guide = (patches / "はじめにお読みください.txt").read_bytes()
-(release / "はじめにお読みください.txt").write_bytes(guide.replace(b"v0.3.50", b"v" + version.encode(), 1))
+(release / "はじめにお読みください.txt").write_bytes(guide.replace(guide.splitlines()[0], b"v" + version.encode(), 1))
 metadata = {"version": version, "runtimeVersion": "0.3.49", "runtimeSHA256": sha(args.runtime_zip),
             "sourceSHA256": sha(args.source_zip), "compiler": subprocess.check_output([tool / "clang++.exe", "--version"]).decode().splitlines()[0]}
 (release / "RELEASE-BUILD.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")

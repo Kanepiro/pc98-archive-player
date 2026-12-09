@@ -72,7 +72,7 @@ try{
  assert.match(await page.locator('#layout-hint').textContent(),/160列 × 45行/);
  assert.equal(await page.locator('#video-font-setting').isVisible(),true,'existing px font size input stays visible');
  await page.selectOption('#video-font-render','native16');
- assert.match(await page.locator('#layout-hint').textContent(),/240列 × 67行/);
+ assert.match(await page.locator('#layout-hint').textContent(),/256列 × 72行/);
  assert.equal(await page.locator('#video-font-setting').isVisible(),true,'font-size grid slot stays visible in native mode');
  assert.equal(await page.locator('#video-font-px').isDisabled(),true,'unused px value is disabled');
  await page.selectOption('#video-mode','portrait');
@@ -96,12 +96,12 @@ try{
  await page.click('#tsl-download');
  const tslFile=await tslDownload;
  const bytes=await readFile(await tslFile.path()),tsl=parseTSL(new TextDecoder('shift_jis').decode(bytes));
- assert.equal(tsl.width,240);assert.equal(tsl.height,67);assert.equal(tsl.native16,true);
+ assert.equal(tsl.width,256);assert.equal(tsl.height,72);assert.equal(tsl.native16,true);
  assert.ok(tsl.frames.length>=15);
  await page.click('#preview-tsl');
  await page.waitForFunction(()=>document.querySelector('#filename').textContent.endsWith('_Mode2.TSL'),null,{timeout:12000});
  const player=await page.locator('#screen').evaluate(c=>({width:c.width,height:c.height}));
- assert.deepEqual(player,{width:1920,height:1072});
+ assert.deepEqual(player,{width:2048,height:1152});
  const glyphs=await page.evaluate(async()=>{
   const {drawTSL}=await import('/tsl.js');
   const native=document.createElement('canvas'),legacy=document.createElement('canvas');

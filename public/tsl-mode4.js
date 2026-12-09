@@ -21,4 +21,4 @@ export function createMode4Converter(atlas,cell=60,mode){
  }
  return cell===60?new legacy.Grid60Converter(atlas):new SmallGridConverter(atlas,cell);}
 export function validateOffsets(lines,width,height,bytes,cell=60){return cell===60?oldOffsets(lines,width,height,bytes):validateSmallOffsets(lines,width,height,bytes,cell);}
-export function parsePositions(header,frames,width,height,cell=60){return cell===60?oldPositions(header,frames,width,height):parseSmallPositions(header,frames,width,height,cell);}
+export function parsePositions(header,frames,width,height,cell=60,onPosition){return cell===60?oldPositions(header,frames,width,height,onPosition):parseSmallPositions(header,frames,width,height,cell,onPosition);}

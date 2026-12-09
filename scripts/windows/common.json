@@ -5,5 +5,15 @@
   "public/tsl-auto-visibility.js",
   "public/tsl-checkpoint.js",
   "public/tsl-converter-core.js",
-  "public/tsl-mode4.js"
+  "public/tsl-mode4.js",
+  "public/tsl-limits.js",
+  "public/tsl-load-worker.js",
+  "public/tsl-load.js",
+  "public/tsl-output-presets.js",
+  "public/tsl.js",
+  "public/mode4-position60.js",
+  "public/tsl-shift-grid.js",
+  "public/tsl-export-worker.js",
+  "public/windows/index.html",
+  "public/mobile/changelog.html"
 ]

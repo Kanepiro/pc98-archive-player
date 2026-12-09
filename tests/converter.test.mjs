@@ -5,6 +5,7 @@ import {makePlan,optionsFor,portraitGrid,portraitGridForPixels,landscapeGridForP
 
 test('60 Hz schedule preserves duration within half a tick and has no cumulative drift',()=>{
  for(const duration of [.001,.1,1,10.01,60.123,600,7200])for(const fps of [5,10,15,24,29.97,30]){
+  if(Math.ceil(duration*fps)>10000){assert.throws(()=>makePlan(duration,{fps}),/10,000/);continue;}
   const p=makePlan(duration,{fps});
   assert.equal(p.steps.reduce((n,s)=>n+s.ticks,0),p.totalTicks);
   assert.ok(Math.abs(p.duration-duration)<=1/60);
@@ -12,9 +13,11 @@ test('60 Hz schedule preserves duration within half a tick and has no cumulative
   assert.ok(p.count<=10000);assert.ok(p.estimatedBytes<=MAX_OUTPUT_BYTES);
  }
 });
-test('long and high-resolution plans reduce FPS within player and memory limits',()=>{
- const p=makePlan(7200,{width:160,height:50,fps:30});
- assert.ok(p.reduced);assert.equal(p.count,10000);assert.equal(p.steps.at(-1).time+p.steps.at(-1).ticks/60,7200);
+test('frame and byte limits apply before conversion',()=>{
+ assert.throws(()=>makePlan(7200,{width:160,height:50,fps:30}),/10,000/);
+ assert.throws(()=>makePlan(1000,{width:480,height:240,native16:true,fps:10}),/256 MiB/);
+ assert.equal(makePlan(1000,{fps:10}).count,10000);
+ assert.equal(MAX_OUTPUT_BYTES,268435456);
 });
 test('aspect fit uses the player cell ratio and contains landscape and portrait video',()=>{
  for(const [w,h]of [[1920,1080],[1080,1920],[640,480]]){

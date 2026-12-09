@@ -26,14 +26,16 @@ export function positionHeader(frames,size){
  if(!frames.some(Boolean))return [];
  return frames.map((v,i)=>'# TASL_MODE4_OFFSETS '+i+' '+encodeOffsets(v??new Uint8Array(size).fill(60)));
 }
-export function parsePositions(header,frames,width,height){
+export function parsePositions(header,frames,width,height,onPosition){
  const entries=header.split('\n').filter(l=>l.startsWith('# TASL_MODE4_OFFSETS '));if(!entries.length)return null;
  if(entries.length!==frames.length)throw Error('文字位置の画面数が不正です');
  const out=new Array(frames.length);
+ let done=0;
  for(const line of entries){
   const m=line.match(/^# TASL_MODE4_OFFSETS (\d+) ([A-Za-z0-9+/=]+)$/);if(!m)throw Error('文字位置ヘッダーが不正です');
   const n=Number(m[1]);if(n>=frames.length||out[n])throw Error('文字位置の画面番号が不正です');
   out[n]=validateOffsets(frames[n].split('\n'),width,height,decodeOffsets(m[2],width*height));
+  onPosition?.(++done);
  }
  return out;
 }

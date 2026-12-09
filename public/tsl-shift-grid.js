@@ -31,15 +31,17 @@ export function validateShiftOffsets(lines,width,height,bytes,cell) {
  }
  return bytes;
 }
-export function parseShiftPositions(header,frames,width,height,cell) {
+export function parseShiftPositions(header,frames,width,height,cell,onPosition) {
  const tags=header.split('\n').filter(t=>t.startsWith('# TASL_MODE4_OFFSETS'));
  if(!tags.length)return null;
  if(tags.length!==frames.length)throw Error('文字位置の画面数が不正です');
  const positions=new Array(frames.length);
+ let done=0;
  for(const tag of tags){
   const m=/^# TASL_MODE4_OFFSETS (\d+) ([A-Za-z0-9+/=]+)$/.exec(tag);
   if(!m||Number(m[1])>=frames.length||positions[Number(m[1])])throw Error('文字位置の画面番号が不正です');
   const i=Number(m[1]);positions[i]=validateShiftOffsets(frames[i].split('\n'),width,height,decodeOffsets(m[2],width*height),cell);
+  onPosition?.(++done);
  }
  return positions;
 }
