@@ -59,6 +59,8 @@ footer a { display: inline-flex; align-items: center; }
 #tsl-result { display: block; border-top: 1px solid #344b59; margin: 12px 0 0; padding-top: 14px; }
 .result-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 12px; }
 .result-actions > * { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px; text-align: center; }
+.result-actions #tsl-download:has(+ #direct-mp4-download[hidden]) { grid-column: 1/-1; }
+#tsl-result > #convert-tsl { width: auto; margin-top: 10px; }
 #tsl-result > a:not(.download-button) { display: block; margin-top: 8px; min-height: 44px; overflow-wrap: anywhere; font-size: 13px; }
 #mode-guide dt { font-weight: bold; margin-top: 8px; }
 #mode-guide dd { margin: 0; }
@@ -76,6 +78,7 @@ footer a { display: inline-flex; align-items: center; }
  .conversion-workspace { display: block; margin-top: 10px; }
  .settings-card { padding: 12px; }
  .basic-fields, .advanced-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ .advanced-fields label:has(select) { grid-column: 1/-1; }
  .basic-fields label:first-child { grid-column: 1/-1; }
  .mode-description { font-size: 12px; margin-bottom: 10px; }
  .section-title { font-size: 14px; margin-bottom: 8px; }
@@ -103,7 +106,6 @@ footer a { display: inline-flex; align-items: center; }
 
 #color-options { margin: 0; border: 0; padding: 0; }
 #color-options .tsl-color-settings { margin: 0; }
-.has-result .convert-action { width: auto; min-width: 9rem; }
 #result-title { scroll-margin-block: 12px; }
 @media (min-width: 761px) {
  .basic-fields { grid-template-columns: minmax(0,1.55fr) repeat(2,minmax(0,1fr)); }

@@ -1,4 +1,4 @@
-import {describeMode,setCellOptions,setupModeGuide,showSource} from './converter-presentation.js';
+import {describeMode,setConversionAction,setCellOptions,setupModeGuide,showSource} from './converter-presentation.js';
 import {shiftGrid} from './tsl-shift-grid.js';
 import {shiftEngine} from './shift-state.js';
 import {paintGrid,paintEngine,isContourMode,usesDotPalette} from './paint-format.js';
@@ -30,7 +30,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  function markAdjustment(e){
   if(!e.target.closest('fieldset')||e.target===mp4Choice||e.target.id==='video-pc-boost')return;
   userAdjustedSettings=true;
-  $('convert-tsl').textContent='変換';
+  setConversionAction('変換');
   if(!controller){checkpoint('');if(selected)$('converter-status').textContent='設定を確認して「変換」を押してください。';}
  }
  $('converter-options').addEventListener('input',markAdjustment);
@@ -103,7 +103,6 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   $('cancel-tsl').hidden=!controller;
   $('convert-tsl').hidden=!!controller;
   $('panel-converter').classList.toggle('is-converting',!!controller);
-  $('panel-converter').classList.toggle('has-result',!!result&&!controller);
   $('auto-tune').disabled=!!controller||(!tuningController&&(!selected||missingDimensions));
   $('auto-tune').textContent=tuningController?'解析を中止':'おまかせ画質設定';
   $('preview-tsl').disabled=value||!result;
@@ -167,7 +166,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
    throw error;
   });
   sourceSizePromise.catch(()=>{});
-  $('convert-tsl').textContent='変換';
+  setConversionAction('変換');
   $('tsl-progress').hidden=true;
   $('converter-status').textContent='動画を選択しました。変換できます。';
   $('converter-detail').textContent='';
@@ -177,7 +176,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
    if(serial!==selectSerial||selected!==file||controller||!job||job.identity!==fileIdentity(file)||!job.done||!compatibleCheckpoint(job))return;
    if(userAdjustedSettings||tuningController)return; // Never overwrite a user choice or an in-progress analysis.
    restoreConfig(job.config);$('processing-details').hidden=false;
-   $('convert-tsl').textContent=job.done===job.total?'結果を復元':'続きから再開';
+   setConversionAction(job.done===job.total?'結果を復元':'続きから再開');
    $('converter-status').textContent='動画を選択しました。保存済み '+job.done.toLocaleString()+' / '+job.total.toLocaleString()+'画面から再開できます。';
    $('converter-detail').textContent='動画ファイルは再選択が必要です。変換設定は保存時の値へ戻しました。';
   }).catch(()=>{});
@@ -290,7 +289,8 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
    $('converter-status').textContent=e.name==='AbortError'?'変換を中止しました':(hasTSL?'TSLは完成しましたが、MP4作成に失敗: ':'変換できません: ')+e.message;
    $('converter-detail').textContent=hasTSL?'完成したTSLは下のボタンから保存できます。':'';
    $('tsl-progress').hidden=true;
-  }finally{resetMp4Choice();controller=null;syncControls();$('tsl-progress').hidden=true;$('convert-tsl').textContent=!result&&savedFrames&&!saveFailed?'続きから再開':result?'もう一度変換':'変換';
+  }finally{resetMp4Choice();controller=null;syncControls();$('tsl-progress').hidden=true;
+   setConversionAction(result?'もう一度変換':savedFrames&&!saveFailed?'続きから再開':'変換',Boolean(result));
    if(result&&!document.hidden)$('result-title').focus();
   }
  }

@@ -42,7 +42,7 @@
 +++ b/public/converter-ui.js
 @@ -1,4 +1,5 @@
 -import {shiftGrid,shiftSizes} from './tsl-shift-grid.js';
-+import {describeMode,setCellOptions,setupModeGuide,showSource} from './converter-presentation.js';
++import {describeMode,setConversionAction,setCellOptions,setupModeGuide,showSource} from './converter-presentation.js';
 +import {shiftGrid} from './tsl-shift-grid.js';
  import {shiftEngine} from './shift-state.js';
  import {paintGrid,paintEngine,isContourMode,usesDotPalette} from './paint-format.js';
@@ -64,7 +64,7 @@
 + function markAdjustment(e){
 +  if(!e.target.closest('fieldset')||e.target===mp4Choice||e.target.id==='video-pc-boost')return;
 +  userAdjustedSettings=true;
-+  $('convert-tsl').textContent='変換';
++  setConversionAction('変換');
 +  if(!controller){checkpoint('');if(selected)$('converter-status').textContent='設定を確認して「変換」を押してください。';}
 + }
 + $('converter-options').addEventListener('input',markAdjustment);
@@ -112,7 +112,7 @@
   const compatibleCheckpoint=job=>{
    const native16=job?.config?.['video-font-render']==='native16';
    const mode=job?.config?.['video-style'];
-@@ -104,12 +108,15 @@
+@@ -104,12 +108,14 @@
   function syncControls(){
    const value=!!(controller||tuningController);
    $('tab-player').disabled=value||isExporting();
@@ -123,14 +123,13 @@
    $('cancel-tsl').hidden=!controller;
 +  $('convert-tsl').hidden=!!controller;
 +  $('panel-converter').classList.toggle('is-converting',!!controller);
-+  $('panel-converter').classList.toggle('has-result',!!result&&!controller);
    $('auto-tune').disabled=!!controller||(!tuningController&&(!selected||missingDimensions));
 -  $('auto-tune').textContent=tuningController?'解析を中止':'おまかせ設定（無料・端末内）';
 +  $('auto-tune').textContent=tuningController?'解析を中止':'おまかせ画質設定';
    $('preview-tsl').disabled=value||!result;
    $('preview-tsl-full').disabled=value||!result;
   }
-@@ -156,17 +163,17 @@
+@@ -156,33 +162,33 @@
    if(selected)resetMp4Choice();
    selected=file;sourceDimensions=null;sourceSizeError=null;
    clearResult();const serial=++selectSerial;
@@ -151,9 +150,10 @@
      sourceSizeError=error.message;layoutHint();syncControls();
     }
     throw error;
-@@ -174,14 +181,14 @@
+   });
    sourceSizePromise.catch(()=>{});
-   $('convert-tsl').textContent='変換';
+-  $('convert-tsl').textContent='変換';
++  setConversionAction('変換');
    $('tsl-progress').hidden=true;
 -  $('converter-status').textContent='動画を選択しました。設定を確認して「変換」を押してください。';
 +  $('converter-status').textContent='動画を選択しました。変換できます。';
@@ -165,11 +165,13 @@
     if(serial!==selectSerial||selected!==file||controller||!job||job.identity!==fileIdentity(file)||!job.done||!compatibleCheckpoint(job))return;
     if(userAdjustedSettings||tuningController)return; // Never overwrite a user choice or an in-progress analysis.
 -   restoreConfig(job.config);
+-   $('convert-tsl').textContent=job.done===job.total?'結果を復元':'続きから再開';
 +   restoreConfig(job.config);$('processing-details').hidden=false;
-    $('convert-tsl').textContent=job.done===job.total?'結果を復元':'続きから再開';
++   setConversionAction(job.done===job.total?'結果を復元':'続きから再開');
     $('converter-status').textContent='動画を選択しました。保存済み '+job.done.toLocaleString()+' / '+job.total.toLocaleString()+'画面から再開できます。';
     $('converter-detail').textContent='動画ファイルは再選択が必要です。変換設定は保存時の値へ戻しました。';
-@@ -193,7 +200,8 @@
+   }).catch(()=>{});
+@@ -193,7 +199,8 @@
    clearResult();controller=new AbortController();syncControls();
    $('tsl-progress').removeAttribute('value');$('tsl-progress').hidden=false;
    $('converter-status').textContent='動画を読み込み中…';$('converter-detail').textContent='';
@@ -179,7 +181,7 @@
    try{
     const mode=$('video-mode').value;
     if(contour())await sourceSizePromise;
-@@ -206,7 +214,7 @@
+@@ -206,7 +213,7 @@
      conversionMode:$('video-style').value,native16:$('video-font-render').value==='native16',
      fit:$('video-fit').value,positionX:Number($('crop-x').value)/100,positionY:Number($('crop-y').value)/100,
      checkpointConfig,exactNative:pcLocal,
@@ -188,7 +190,7 @@
      onProgress:p=>{
       if(p.phase==='loading'){
        if(p.total>0)$('converter-status').textContent='輪郭補正のため場面を解析中 '+formatSeconds(p.done)+' / '+formatSeconds(p.total);
-@@ -225,9 +233,11 @@
+@@ -225,9 +232,11 @@
        $('tsl-progress').max=p.total;$('tsl-progress').value=p.done;
        $('converter-status').textContent='保存済み '+p.done.toLocaleString()+'画面から再開します…';return;
       }
@@ -201,7 +203,7 @@
       const gpuName=p.adapterInfo
        ?(p.adapterInfo.identified||p.adapterInfo.architecture==='Direct3D 11')?'GPU: '+p.adapterInfo.name
         :'WebGPUアダプターの機種は未識別'
-@@ -242,6 +252,7 @@
+@@ -242,6 +251,7 @@
       const fallback=p.gpuReason?' · フォールバック: '+p.gpuReason:'';
       $('converter-detail').textContent=(p.plan.reduced?'長尺のため自動調整 · ':'')+p.plan.effectiveFps.toFixed(2)+' fps · '+(p.acceleration?.startsWith('DirectCompute small')?'WindowsネイティブGPU変換（'+mode4Cell(p.plan)+'px）':p.acceleration==='DirectCompute 60px contour matching'?'WindowsネイティブGPU字形照合（60px）':p.acceleration==='WARP test 60px contour matching'?'WARP検証用字形照合':p.acceleration==='DirectCompute Modes'?'WindowsネイティブGPU変換（DirectCompute）':p.acceleration==='WARP Test Modes'?'ソフトウェア検証 WARP（実GPUではありません）':p.acceleration==='DirectCompute Global'?'WindowsネイティブGPU 全体組版':p.acceleration==='WARP Test Global'?'ソフトウェア検証 WARP（実GPUではありません）':p.acceleration==='DirectCompute'?'WindowsネイティブGPU文字照合（DirectCompute）':p.acceleration==='PC Native Exact'?'正規アルゴリズム C++文字照合':p.acceleration==='WebGPU'?'GPU文字照合（WebGPU）':p.acceleration==='CPU（GPU精度照合）'?'CPU処理（GPUとの精度差）':'CPU処理')+(gpuName?' · '+gpuName:'')+perf+(p.plan.conversionMode!=='artisan'&&p.visionBackend?' · 認識 '+p.visionBackend:'')+fallback+' · 経過'+formatSeconds(p.elapsed)+' · 残り約'+formatSeconds(p.remaining,'remaining')+' · 途中保存済み '+p.saved.toLocaleString()+'画面';
      }});
@@ -209,7 +211,7 @@
     downloadUrl=URL.createObjectURL(result.blob);
     const a=$('tsl-download');a.href=downloadUrl;a.download=tslName(file.name,result.plan.conversionMode);
     if(result.metricsUrl){metricsLink.href=result.metricsUrl;metricsLink.hidden=false;}
-@@ -255,6 +266,7 @@
+@@ -255,6 +265,7 @@
      (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(usesDotPalette(result.plan.conversionMode)?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
      ' · '+result.plan.count.toLocaleString()+'画面 · '+formatSeconds(result.plan.duration,'total')+' · '+(result.blob.size/1024/1024).toFixed(2)+' MB'+(result.plan.reduced?' · 長尺のためフレームレートを自動調整':'');
     if(directMP4&&mp4Requested){
@@ -217,7 +219,7 @@
      // ALWAYS encode the TSL returned by the ORIGINAL browser converter.
      // The native GPU path never selects, rewrites, or substitutes AA glyphs.
      const native=pcLocal;
-@@ -269,10 +281,11 @@
+@@ -269,10 +280,11 @@
        signal:controller.signal,
        onProgress:p=>{
         const done=p.done||0,total=p.total||0;
@@ -232,7 +234,7 @@
          (p.width?' · '+p.width+'×'+p.height:'');
        }
       });
-@@ -291,8 +304,9 @@
+@@ -291,8 +303,9 @@
          stage==='audio-encoding'?'元音声と映像を合成中…':'TSL映像をエンコード中…';},
        onResolution:(w,h)=>{$('converter-detail').textContent='MP4解像度 '+w+'×'+h+' · TSL '+result.plan.count.toLocaleString()+'画面';},
        onProgress:(seconds,total)=>{
@@ -244,7 +246,7 @@
        }
       });
       directMp4Url=URL.createObjectURL(mp4);
-@@ -308,18 +322,28 @@
+@@ -308,18 +321,29 @@
     }
    }catch(e){
     const hasTSL=!!result;
@@ -261,7 +263,8 @@
     $('converter-detail').textContent=hasTSL?'完成したTSLは下のボタンから保存できます。':'';
     $('tsl-progress').hidden=true;
 -  }finally{resetMp4Choice();controller=null;syncControls();$('convert-tsl').textContent='変換';}
-+  }finally{resetMp4Choice();controller=null;syncControls();$('tsl-progress').hidden=true;$('convert-tsl').textContent=!result&&savedFrames&&!saveFailed?'続きから再開':result?'もう一度変換':'変換';
++  }finally{resetMp4Choice();controller=null;syncControls();$('tsl-progress').hidden=true;
++   setConversionAction(result?'もう一度変換':savedFrames&&!saveFailed?'続きから再開':'変換',Boolean(result));
 +   if(result&&!document.hidden)$('result-title').focus();
 +  }
   }
