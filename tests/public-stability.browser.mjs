@@ -27,7 +27,7 @@ async function launch(){
 }
 async function select(){
  await page.setInputFiles('#video-file',video);
- await page.waitForFunction(()=>document.querySelector('#video-name').textContent.includes('192×112'));
+ await page.waitForFunction(()=>document.querySelector('#video-meta').textContent.includes('192×112'));
 }
 async function tslOnly(){
  const before=mp4Starts.length,downloads=outputs.length;

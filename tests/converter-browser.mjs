@@ -26,7 +26,7 @@ try{
  if(process.env.PREVIEW_ACCESS_FILE){await page.goto((await readFile(process.env.PREVIEW_ACCESS_FILE,'utf8')).trim());}
  await page.goto(url);await page.locator('#offline').filter({hasText:'準備済み'}).waitFor({timeout:30000});
  await page.click('#tab-converter');
- assert.equal(await page.locator('#converter-options').evaluate(x=>x.open),true);
+ assert.equal(await page.locator('#advanced-settings').evaluate(x=>x.open),false);
  assert.equal(await page.locator('#convert-tsl').isDisabled(),true);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await choose('short.mp4');const short=await download();
@@ -46,12 +46,12 @@ try{
  await page.selectOption('#video-mode','pc98');
  await page.setInputFiles('#video-file',resolve('verification/private/long.mp4'));
  await page.click('#convert-tsl');
- await page.waitForFunction(()=>document.querySelector('#converter-status').textContent.startsWith('変換中 '));
+ await page.waitForFunction(()=>document.querySelector('#converter-status').textContent.startsWith('TSL変換中 '));
  await page.click('#cancel-tsl');await page.waitForFunction(()=>document.querySelector('#converter-status').textContent==='変換を中止しました');
  assert.equal(await page.locator('#tsl-result').isVisible(),false);
  results.checks.push('Cancel mid-conversion releases worker and hides incomplete result');
  await page.setInputFiles('#video-file',{name:'broken.mp4',mimeType:'video/mp4',buffer:Buffer.from('not an mp4')});
- await page.waitForFunction(()=>document.querySelector('#video-name').textContent.includes('解像度を読み取れません'));
+ await page.waitForFunction(()=>document.querySelector('#video-meta').textContent.includes('解像度を読み取れません'));
  assert.equal(await page.locator('#convert-tsl').isDisabled(),true);
  results.checks.push('Corrupt MP4 displays a recoverable error');
  await choose('350frames.mp4');const large=await download();

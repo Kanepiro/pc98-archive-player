@@ -39,6 +39,16 @@ subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.51.patch")], cwd=stage, check=True)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.52.patch")], cwd=stage, check=True)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.53.patch")], cwd=stage, check=True)
+subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.53-ui.patch")], cwd=stage, check=True)
+# Both clients use the same workspace. Retain the native shell and its boost control.
+native_index = stage / "public/index.html"
+native_html = native_index.read_text("utf-8")
+web_html = (root / "public/index.html").read_text("utf-8")
+start, end = '<nav class="tabs"', '<footer>'
+boost_control = next(line for line in native_html.splitlines() if 'id="pc-boost-setting"' in line)
+workspace = web_html[web_html.index(start):web_html.index(end)].replace("<!-- windows-boost-control -->", boost_control)
+native_html = native_html[:native_html.index(start)] + workspace + native_html[native_html.index(end):]
+native_index.write_text(native_html.replace("</head>", '<link rel="stylesheet" href="/workspace-ui.css"></head>'), encoding="utf-8")
 shutil.copyfile(patches / "shift-native-gpu.js", stage / "public/shift-native-gpu.js")
 shutil.copyfile(patches / "shift_match.py", stage / "native-boost/shift_match.py")
 shutil.copytree(patches / "shift-kernels", stage / "native-boost/shift-kernels")

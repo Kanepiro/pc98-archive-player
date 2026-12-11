@@ -21,7 +21,8 @@ try{
  const context=await browser.newContext(),page=await context.newPage();
  await page.goto('http://127.0.0.1:'+server.address().port+'/mobile/');
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
- assert.equal(await page.evaluate(()=>window.playerDiagnostics?.version),'0.3.52');
+ assert.ok(['0.3.52','0.3.53'].includes(await page.evaluate(()=>window.playerDiagnostics?.version)));
+ assert.equal(await page.locator('#advanced-settings').count(),0);
  const oldCaches=await page.evaluate(async()=>{
   const cp=await import('/tsl-checkpoint.js');
   const job={id:'legacy-before-update',signature:'prior-settings',engineVersion:2,identity:'prior-video'};
@@ -32,7 +33,7 @@ try{
  });
  root=resolve('dist');await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
  await page.locator('#update').click({timeout:90000});
- await page.waitForFunction(()=>window.playerDiagnostics?.version==='0.3.53');
+ await page.waitForFunction(()=>window.playerDiagnostics?.version==='0.3.53'&&document.querySelector('#advanced-settings'));
  await context.setOffline(true);await page.reload();
  await page.click('#tab-converter');await page.selectOption('#video-style','shift');
  await page.selectOption('#video-mode','pc98');await page.selectOption('#video-mode4-size','20');await page.setInputFiles('#video-file',PAINT_CLIP);

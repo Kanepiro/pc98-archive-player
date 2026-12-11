@@ -3,3 +3,4 @@
 public/mode4-palette.txt -text -diff
 scripts/windows/shift-kernels/* -text
 scripts/windows/v0.3.53.patch text eol=lf
+scripts/windows/v0.3.53-ui.patch text eol=lf

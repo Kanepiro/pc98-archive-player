@@ -11,10 +11,12 @@ try{
  const choose=()=>page.evaluate(async name=>{const buffer=await(await fetch('/'+name)).arrayBuffer(),input=document.querySelector('#video-file'),dt=new DataTransfer();dt.items.add(new File([buffer],name,{type:name.endsWith('webm')?'video/webm':'video/mp4',lastModified:1700000000000}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));},video);
  await page.locator('#video-style').selectOption('artisan');await page.locator('#video-mode').selectOption(portrait?'portrait':'landscape');await page.locator('#video-fps').selectOption('5');await page.locator('#video-direct-mp4').uncheck();
  await choose();await page.waitForFunction(text=>document.querySelector('#layout-hint').textContent.includes(text),columns+'×'+rows);
- const hint=await page.locator('#layout-hint').innerText();assert.ok(hint.includes('576')&&hint.includes('不合格は空白'));
+ await page.locator('#advanced-settings summary').click();
+ const hint=await page.locator('#layout-hint').innerText();assert.ok(hint.includes('576')&&hint.includes('不合格は空白'),hint);
  await page.locator('#convert-tsl').click();
- await page.waitForFunction(()=>Number(document.querySelector('#tsl-progress').value)>=1&&document.querySelector('#converter-status').textContent.startsWith('変換中'),{},{timeout:120000});
- const live=await page.locator('#converter-detail').innerText();assert.ok(!live.includes('NaN')&&live.includes('字形照合'));
+ await page.waitForFunction(()=>Number(document.querySelector('#tsl-progress').value)>=1&&document.querySelector('#converter-status').textContent.startsWith('TSL変換中'),{},{timeout:120000});
+ await page.locator('#processing-details summary').click();
+ const live=await page.locator('#converter-detail').innerText();assert.ok(!live.includes('NaN')&&live.includes('字形照合'),live);
  await page.waitForFunction(()=>!document.querySelector('#tsl-result').hidden&&document.querySelector('#cancel-tsl').hidden,{},{timeout:300000});
  assert.equal(await page.locator('#converter-status').innerText(),'変換が完了しました');
  const downloadBytes=async()=>{const ready=page.waitForEvent('download');await page.locator('#tsl-download').click();return readFile(await(await ready).path());};

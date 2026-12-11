@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101b22"><meta name="description" content="MAG画像、TSLテキストアニメ、M-MASLを一つのプレーヤーで。"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><title>TASL Archive Player — スマホ版</title></head>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101b22"><meta name="description" content="MAG画像、TSLテキストアニメ、M-MASLを一つのプレーヤーで。"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace-ui.css"><title>TASL Archive Player — スマホ版</title></head>
 <body><main>
 <header><div class="brand"><span class="brandmark">98</span><div><h1>TASL Archive Player</h1><p>Web / スマホ版 · v0.3.53 · モード6（試験版）</p></div></div><button id="install" hidden>アプリを追加</button></header>
 <nav class="tabs" role="tablist" aria-label="機能"><button id="tab-player" role="tab" aria-controls="panel-player" aria-selected="true">プレーヤー</button><button id="tab-converter" role="tab" aria-controls="panel-converter" aria-selected="false" tabindex="-1">動画 → TSL</button></nav>
@@ -7,54 +7,79 @@
 <section class="viewer" aria-label="再生画面"><div id="stage"><canvas id="screen" width="640" height="400" aria-label="作品の表示"></canvas><div id="empty"><span class="format">PC-98 ARCHIVE</span><h2>あの頃の作品を、<br>もう一度。</h2><p>端末に保存したファイルを開いてください</p><button class="primary" id="open-empty">ファイルを開く</button></div></div><div class="caption"><strong id="filename">ファイル未選択</strong><span id="kind">MAG / TSL / MMS</span></div></section>
 <section class="controls" aria-label="再生操作">
 <input id="file" type="file" accept=".mag,.MAG,.tsl,.TSL,.mms,.MMS" hidden>
-<div class="buttons"><button id="open">開く</button><button id="play" class="primary" disabled>再生</button><button id="stop" disabled>停止</button><button id="fullscreen" aria-label="全画面表示">全画面</button><button id="export-mp4" disabled>MP4保存</button><button id="cancel-mp4" hidden>変換中止</button></div>
-<div id="tsl-colors" class="tsl-color-settings"><span>TSL表示色（TSL再生・MP4保存に反映）</span><div class="tsl-color-pickers"><label>文字色 <input id="tsl-text-color" type="color" value="#e3f4e8" aria-label="TSL文字色"></label><label>背景色 <input id="tsl-bg-color" type="color" value="#080d12" aria-label="TSL背景色"></label></div><button id="apply-tsl-colors" type="button" disabled>色を反映</button><p id="tsl-color-status" class="muted" role="status" aria-live="polite">TSLを開くと表示色を変更できます。</p></div>
-<div class="adjust"><label>音量 <input id="volume" type="range" min="0" max="100" value="80" aria-label="音量"></label><label id="loop-label"><input id="loop" type="checkbox"> 繰り返す</label></div>
-<label id="tsl-seek-label" hidden>TSL再生位置 <input type="range" id="tsl-seek" min="0" max="1" step="any" value="0"></label>
-<div id="tsl-load" hidden><span></span><progress aria-label="TSL読み込み" max="100" value="0"></progress></div>
-<div class="state"><span id="status" role="status" aria-live="polite">ファイルを開くと形式を自動で判別します</span><time id="clock">0秒</time></div><a id="mp4-download" hidden>MP4ファイルを保存する</a>
+<div class="buttons transport">
+<button id="open">ファイルを開く</button><button id="play" class="primary" disabled>再生</button>
+<button id="stop" disabled>停止</button><button id="fullscreen" aria-label="全画面表示">全画面</button>
+</div>
+<label id="tsl-seek-label" hidden>TSL再生位置 <input type="range" id="tsl-seek" min="0" max="1" step="any" value="0"></label><div class="state"><span id="status" role="status" aria-live="polite">ファイルを開くと形式を自動で判別します</span><time id="clock">0秒</time></div><div id="tsl-load" hidden><span></span><progress aria-label="TSL読み込み" max="100" value="0"></progress></div>
+
+<section class="playback-tools" id="playback-tools" aria-label="再生設定と保存">
+<div class="adjust"><label id="volume-setting">音量 <input id="volume" type="range" min="0" max="100" value="80" aria-label="音量"></label><label id="loop-label"><input id="loop" type="checkbox"> 繰り返す</label></div>
+<details id="color-options"><summary>TSLの文字色・背景色</summary><div id="tsl-colors" class="tsl-color-settings"><div class="tsl-color-pickers"><label>文字色 <input id="tsl-text-color" type="color" value="#e3f4e8" aria-label="TSL文字色"></label><label>背景色 <input id="tsl-bg-color" type="color" value="#080d12" aria-label="TSL背景色"></label></div><button id="apply-tsl-colors" type="button" disabled>色を反映</button><p id="tsl-color-status" class="muted" role="status" aria-live="polite">選んだ色はTSLの再生・対応するMP4保存に使用します。</p></div></details>
+<div class="export-tools"><button id="export-mp4" disabled>MP4で保存</button><button id="cancel-mp4" hidden>書き出しを中止</button><a id="mp4-download" hidden>MP4ファイルを保存する</a></div>
+</section>
 </section>
 <details id="keys" hidden><summary>作品内のキー操作</summary><div class="keypad"><button data-key="13">Enter</button><button data-key="32">Space</button><button data-key="38">↑</button><button data-key="37">←</button><button data-key="40">↓</button><button data-key="39">→</button><button data-key="49">1</button><button data-key="50">2</button><button data-key="51">3</button><button data-key="52">4</button><button data-key="53">5</button><button data-key="54">6</button><button data-key="55">7</button><button data-key="56">8</button><button data-key="57">9</button><button data-key="48">0</button><button data-key="112">F1</button><button data-key="113">F2</button><button data-key="114">F3</button><button data-key="115">F4</button><button data-key="116">F5</button><button data-key="117">F6</button><button data-key="118">F7</button><button data-key="119">F8</button><button data-key="120">F9</button><button data-key="121">F10</button></div></details>
 </div>
 <section id="panel-converter" role="tabpanel" aria-labelledby="tab-converter" hidden>
 <div id="video-drop">
-<span class="format">VIDEO TO TEXT ANIMATION</span>
-<h2>動画を、文字のアニメに。</h2>
-<p>動画を選んで設定を確認し、「変換」を押してください。</p>
-<button id="video-choose" class="primary">動画を選ぶ</button>
-<input id="video-file" type="file" accept=".mp4,.m4v,.webm,video/mp4,video/webm" hidden>
-<p class="muted">ここに動画をドラッグ＆ドロップ</p>
-<p id="video-name"></p>
+  <div class="file-prompt"><h2>変換する動画を選ぶ</h2><p class="muted">動画ファイルをここにドロップできます。</p></div>
+  <div class="file-info" hidden><strong id="video-name"></strong><span id="video-meta" class="muted"></span></div>
+  <button id="video-choose" class="primary">動画を選ぶ</button>
+  <input id="video-file" type="file" accept=".mp4,.m4v,.webm,video/mp4,video/webm" hidden>
 </div>
-<details id="converter-options" open><summary>変換設定（任意）</summary>
-<fieldset id="converter-settings"><div class="converter-options">
-<label>変換方式<select id="video-style"><option value="legacy" selected>モード1：従来の濃淡変換</option><option value="halftone">モード2：丸だけの新聞網点（。ｏＯ◎）</option><option value="quality">モード3：高画質・ちらつき抑制</option><option value="artisan">モード4：3サイズ・170文字の字形照合</option><option value="paint">モード5（輪郭と陰影）</option><option value="shift">モード6（試験版）</option></select></label>
+<div class="conversion-workspace">
+<div class="settings-card" id="converter-options">
+  <fieldset id="converter-settings">
+    <div class="converter-options mode-choice"><label>変換方式<select id="video-style" aria-describedby="mode-description"><option value="legacy" selected>モード1：従来の濃淡変換</option><option value="halftone">モード2：新聞網点風</option><option value="quality">モード3：高画質・ちらつき抑制</option><option value="artisan">モード4：170文字の字形照合</option><option value="paint">モード5：輪郭と陰影</option><option value="shift">モード6：文字配置と陰影（試験版）</option></select></label></div>
+    <p class="mode-description" id="mode-description"></p>
+    <h2 class="section-title">出力設定</h2>
+    <div class="converter-options basic-fields">
 <label>出力サイズ・比率<select id="video-mode"><option value="portrait" selected>縦9:16（1080×1920）</option><option value="portrait-3x4">縦3:4（1080×1440）</option><option value="landscape">横16:9（1920×1080）</option><option value="landscape-4x3">横4:3（1440×1080）</option><option value="pc98">PC-98実寸（非推奨）</option></select></label>
-<label>文字の描画<select id="video-font-render"><option value="legacy" selected>従来のpx指定</option><option value="native16">16×16ドット（PC-98実寸）</option></select></label>
-<label id="video-font-setting">文字の大きさ（px）<input id="video-font-px" type="number" min="16" max="256" step="1" value="24" inputmode="numeric"><small class="muted">従来どおり16〜256pxから指定。16×16ドット描画は上のメニューで選びます。標準24px</small></label>
-<label id="video-mode4-size-setting" hidden>セルサイズ<select id="video-mode4-size"><option value="60" selected>60×60px（標準）</option><option value="40">40×40px</option><option value="30">30×30px</option></select></label>
+<label id="video-font-setting">文字の大きさ（px）<input id="video-font-px" type="number" min="16" max="256" step="1" value="24" inputmode="numeric"><small class="muted">16〜256px・標準24px</small></label>
+<label id="video-mode4-size-setting" hidden>セルサイズ<select id="video-mode4-size"><option value="30">30px</option><option value="40">40px</option><option value="60" selected>60px（標準）</option></select></label>
 <label>フレームレート<select id="video-fps"><option value="5">5 fps</option><option value="10" selected>10 fps（標準）</option><option value="15">15 fps</option><option value="24">24 fps</option><option value="30">30 fps</option></select></label>
+    </div>
+    <p id="cell-note" class="muted" hidden>セルが小さいほど、細かな部分を文字で表現できます。</p>
+    <section class="export-options" aria-label="自動設定と出力">
+      <!-- windows-boost-control -->
+      <label class="direct-mp4-choice"><input id="video-direct-mp4" type="checkbox" autocomplete="off" aria-describedby="mp4-help"><span>MP4へ自動変換<small class="muted" id="mp4-help">今回の変換に続いて、元の音声付きMP4を作成します。</small></span></label>
+    </section>
+  </fieldset>
+  <div class="auto-tune-control"><button id="auto-tune" type="button" disabled>おまかせ画質設定</button>
+  <p id="auto-tune-status" role="status" class="muted">端末内で動画を解析し、明るさ・コントラスト・ガンマを調整します。</p></div>
+    <details id="advanced-settings"><summary>詳細設定</summary><fieldset id="advanced-fields" class="converter-options advanced-fields">
+<label>文字の描画<select id="video-font-render"><option value="legacy" selected>従来のpx指定</option><option value="native16">16×16ドット（PC-98実寸）</option></select></label>
 <label>画面への収め方<select id="video-fit"><option value="cover" selected>画面いっぱい（切り抜き）</option><option value="contain">全体を表示（余白あり）</option></select></label>
-<label>切り抜き位置 · 左右<input id="crop-x" type="range" min="0" max="100" value="50"></label>
-<label>切り抜き位置 · 上下<input id="crop-y" type="range" min="0" max="100" value="50"></label>
+<label>左右の位置<input id="crop-x" type="range" min="0" max="100" value="50"></label>
+<label>上下の位置<input id="crop-y" type="range" min="0" max="100" value="50"></label>
 <label id="tone-brightness">明るさ<input id="video-brightness" type="number" min="-100" max="100" step="5" value="0"></label>
 <label id="tone-contrast">コントラスト<input id="video-contrast" type="number" min="0.25" max="3" step="0.05" value="1"></label>
 <label id="tone-gamma">ガンマ（小さいほど暗部を明るく）<input id="video-gamma" type="number" min="0.4" max="2.5" step="0.05" value="1"></label>
 <label id="tone-edge">色の輪郭補助（0＝OFF）<input id="video-edge" type="number" min="0" max="1" step="0.1" value="0.6"></label>
-</div><p id="layout-hint" class="muted"></p></fieldset>
-<div class="auto-tune-control"><button id="auto-tune" type="button" disabled>おまかせ設定（無料・端末内）</button><p id="auto-tune-status" role="status" aria-live="polite" class="muted">動画を選ぶと利用できます。複数場面の実際の文字変換結果を比較し、明るさ・コントラスト・ガンマを提案します。AIは使用せず、最適画質の保証はありません。</p></div>
-</details>
-<label class="direct-mp4-choice"><input id="video-direct-mp4" type="checkbox" autocomplete="off" aria-describedby="mp4-help"> MP4へ自動変換</label>
-<p class="muted" id="mp4-help">初期設定はOFFです。ONにすると、今回のTSL変換に続いて元動画の音声を使ったMP4を作成します。</p>
-<button id="convert-tsl" class="primary convert-action" disabled>変換</button>
-<div class="conversion-state"><progress id="tsl-progress" max="100" value="0" aria-label="TSL変換の進捗" hidden></progress>
-<p id="converter-status" role="status" aria-live="polite">MP4（H.264）に対応。動画は端末内で処理します。</p><p id="converter-detail" class="muted"></p>
-<button id="cancel-tsl" hidden>変換中止</button></div>
-<div id="tsl-result" hidden><p class="muted">文字色と背景色は「プレーヤー」タブで変更できます。</p><a id="tsl-download" class="download-button">TSLをダウンロード</a><a id="direct-mp4-download" class="download-button" hidden>音声付きMP4をダウンロード</a><button id="preview-tsl-full">全画面で再生</button><button id="preview-tsl">プレーヤーで再生</button></div>
+    </fieldset><p id="layout-hint" class="muted"></p></details>
+</div>
+<div class="action-panel">
+  <div class="action-bar">
+    <p id="converter-status" role="status" aria-live="polite">動画を選ぶと変換できます。</p>
+    <progress id="tsl-progress" max="100" value="0" aria-label="変換の進捗" hidden></progress>
+    <p id="checkpoint-note" class="muted" hidden></p>
+    <button id="convert-tsl" class="primary convert-action" disabled>変換</button>
+    <button id="cancel-tsl" hidden>変換を中止</button>
+  </div>
+  <div id="tsl-result" hidden>
+    <h2 class="section-title" id="result-title" tabindex="-1">保存・再生</h2>
+    <p class="muted">TSLは音声を含まない文字アニメです。元の音声も残すにはMP4を保存してください。</p>
+    <div class="result-actions"><a id="tsl-download" class="download-button">TSLを保存</a><a id="direct-mp4-download" class="download-button" hidden>音声付きMP4を保存</a><button id="preview-tsl">プレーヤーで再生</button><button id="preview-tsl-full">全画面で再生</button></div>
+  </div>
+  <details id="processing-details" hidden><summary>処理の詳細</summary><p id="converter-detail" class="muted"></p></details>
+</div>
+</div>
 <details class="converter-note"><summary>変換方式と保存について</summary>
-<p>モード1は明暗を文字の濃淡で表します。モード2は空白と「。ｏＯ◎」の5階調を使います。モード3は輪郭を文字で描き、フレーム間のちらつきを抑えます。モード4は60・40・30pxのマスごとに170文字の字形を照合します。</p>
-<p>入力は最大2 GiB、7,200秒、約830万画素です。TSLの読み込み・書き出しは10,000フレーム・256 MiBまでです。</p>
-<p>途中経過は16画面ごとに端末に保存します。再開するときは同じ動画を選んでください。TSLに音声は含まれません。ブラウザーでのMP4書き出しは300秒以内です。</p></details>
+<dl id="mode-guide"></dl>
+<p>おまかせ画質設定はAIを使わず、複数場面の文字変換結果を比較します。解析中は中止でき、適用後も手動で調整できます。結果は素材によって異なります。</p>
+<p>入力は最大2 GiB・7,200秒・約830万画素。TSLの上限は10,000フレーム・256 MiBです。途中経過は16画面ごとに端末へ保存します。再開時は同じ動画を選んでください。</p>
+<p>TSLには音声が含まれません。音声を残すには変換前に「MP4へ自動変換」を選びます。ブラウザーでのMP4書き出しは300秒以内です。TSLの文字色・背景色はプレーヤーで変更できます。</p></details>
 </section>
 <footer><p><a href="/windows/">Windowsネイティブ版</a> · <a href="/mobile/changelog.html">変更履歴・対応環境</a></p><p>選んだ作品は端末内で処理します。</p><div class="footer-actions"><button id="demo">動作確認データ</button><span id="offline"></span><button id="update" hidden>更新を適用</button></div><details><summary>使い方・確認状況</summary><p>Android Chrome・iOS Safariなどの対応ブラウザーで開き、メニューの「ホーム画面に追加」から起動できます。初回読み込み後、アプリ本体を保存できた場合はオフラインでも使えます。</p><p>MAGは画像表示、TSLとMMSは再生・停止に対応。MMSの操作ボタンは押している間だけキー入力します。バックグラウンドに移ると再生を停止します。</p><p>スマホ版 v0.3.53。モード4の60px字形照合はCPUで実行します。その他の既存GPU対応処理は、利用できない場合にCPUへ切り替えます。Android・iOS実機での互換性と性能は未検証です。MAGの特殊機種モード、MMSの外部シナリオ呼び出しは未対応です。</p><button id="diagnostics">診断ログを保存</button></details></footer>
 </main><script type="module" src="/app.js?v=0.3.53"></script></body></html>

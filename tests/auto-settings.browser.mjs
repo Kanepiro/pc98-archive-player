@@ -13,7 +13,7 @@ execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y',
  '-f','lavfi','-i','testsrc2=size=640x360:rate=12:duration=4.5',
  '-vf','eq=brightness=-0.09:contrast=0.9',
  '-pix_fmt','yuv420p','-c:v','libx264','-preset','ultrafast',source]);
-const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});
  const errors=[],uploads=[];
@@ -33,9 +33,10 @@ try{
  const vals=await page.evaluate(()=>['video-brightness','video-contrast','video-gamma'].map(id=>Number(document.getElementById(id).value)));
  assert.ok(vals[0]>=-100&&vals[0]<=100&&vals[1]>=.25&&vals[1]<=3&&vals[2]>=.4&&vals[2]<=2.5,JSON.stringify(vals));
  assert.equal(await page.locator('#convert-tsl').isDisabled(),false);
- assert.equal(await page.locator('#auto-tune').textContent(),'おまかせ設定（無料・端末内）');
+ assert.equal(await page.locator('#auto-tune').textContent(),'おまかせ画質設定');
  const initial=vals.slice();
  // Manual override remains possible: click auto only on user request.
+ await page.click('#advanced-settings summary');
  await page.locator('#video-brightness').fill('35');
  assert.equal(await page.locator('#video-brightness').inputValue(),'35');
  // Existing TSL workflow remains manual and functional.

@@ -22,5 +22,7 @@
   "public/shift-converter.js",
   "public/shift-state.js",
   "tests/shift-converter.test.mjs",
-  "tests/shift-v2.test.mjs"
+  "tests/shift-v2.test.mjs",
+  "public/converter-presentation.js",
+  "public/workspace-ui.css"
 ]

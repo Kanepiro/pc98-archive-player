@@ -23,7 +23,19 @@ let seekStart=0;
 function clock(t){metrics.seconds=t;if(current?.kind==='TSL')$('tsl-seek').value=t;$('clock').textContent=formatSeconds(t);}
 function buttons(running=false){
  const busy=!!exportController;
- $('tsl-seek-label').hidden=current?.kind!=='TSL';
+ const kind=current?.kind;
+ const colors=$('color-options');
+ if(colors.dataset.kind!==(kind||'')){
+  colors.dataset.kind=kind||'';
+  colors.open=kind==='TSL';
+ }
+ $('apply-tsl-colors').hidden=kind!=='TSL';
+ $('export-mp4').hidden=!kind;
+ $('volume-setting').hidden=kind!=='MMS';
+ $('loop-label').hidden=!kind||kind==='MAG';
+ $('play').hidden=$('stop').hidden=!kind||kind==='MAG';
+ $('fullscreen').hidden=!kind;
+ $('tsl-seek-label').hidden=kind!=='TSL';
  $('tsl-seek').disabled=busy;
  $('tab-converter').disabled=busy;
  $('tab-player').disabled=busy;
@@ -114,7 +126,7 @@ async function openFile(file){
    if(id!==loadSerial)return;
    await ensureTaslFont();if(data.halftoneProfile)await ensureHalftoneAtlas(data.native16);if(data.shiftProfile)await ensureShiftAtlas(data.mode4CellSize);else if(data.mode4CellSize===20)await ensureSmallAtlas(20);else if(isMode4Grid(data))await ensure60(mode4Cell(data));if(data.mode4Cell120)await ensureMode4Atlas();if(id!==loadSerial)return;}
   else throw Error('MAG・TSL・MMSのいずれかを選んでください');
-  if(kind==='TSL')$('tsl-seek').max=data.duration;
+  if(kind==='TSL'){$('tsl-seek').max=data.duration;$('tsl-color-status').textContent='再生とMP4保存に反映します。';}
   current={kind,data,bytes,name:file.name};Object.assign(metrics,{kind,filename:file.name,frames:0,seconds:0,underruns:0,gapSamples:0});
   $('empty').hidden=true;$('filename').textContent=file.name;$('kind').textContent=kind;$('keys').hidden=kind!=='MMS';
   $('volume').disabled=kind!=='MMS';$('loop').disabled=kind==='MAG';clock(0);
@@ -316,6 +328,7 @@ navigator.serviceWorker?.addEventListener('controllerchange',()=>{
  if(!exportController&&!converter.isBusy()&&(applyingUpdate||(!current&&!converter.hasSelection())))location.reload();
  else { $('update').hidden=false; $('offline').textContent='新版を取得しました。作業後に更新を適用してください'; }
 });
+buttons();
 setupOffline();
 // Read-only operational metrics used by browser verification and the diagnostic download.
 Object.defineProperty(window,'playerDiagnostics',{get:()=>JSON.parse(JSON.stringify({...metrics,events}))});

@@ -1,4 +1,5 @@
-import {shiftGrid,shiftSizes} from './tsl-shift-grid.js';
+import {describeMode,setCellOptions,setupModeGuide,showSource} from './converter-presentation.js';
+import {shiftGrid} from './tsl-shift-grid.js';
 import {shiftEngine} from './shift-state.js';
 import {paintGrid,paintEngine,isContourMode,usesDotPalette} from './paint-format.js';
 import {outputPreset,presetGrid} from './tsl-output-presets.js';
@@ -11,6 +12,7 @@ import {fileIdentity,readCheckpointSummary} from './tsl-checkpoint.js';
 import {exportTslInWorker} from './tsl-export-controller.js';
 export function setupConverter({openPreview,stopPlayback,isExporting,enterImmersive}) {
  const $=id=>document.getElementById(id);
+ setupModeGuide($('video-style'),$('mode-guide'));
  const mp4Choice=$('video-direct-mp4');
  let mp4Requested=false;
  function resetMp4Choice(){
@@ -25,8 +27,23 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  });
  // A deliberate setting change takes precedence over a saved checkpoint.
  // Automatic restores do not emit input/change events.
- $('converter-settings').addEventListener('input',()=>{userAdjustedSettings=true;});
- $('converter-settings').addEventListener('change',()=>{userAdjustedSettings=true;});
+ function markAdjustment(e){
+  if(!e.target.closest('fieldset')||e.target===mp4Choice||e.target.id==='video-pc-boost')return;
+  userAdjustedSettings=true;
+  $('convert-tsl').textContent='変換';
+  if(!controller){checkpoint('');if(selected)$('converter-status').textContent='設定を確認して「変換」を押してください。';}
+ }
+ $('converter-options').addEventListener('input',markAdjustment);
+ $('converter-options').addEventListener('change',markAdjustment);
+ function checkpoint(message){
+  const note=$('checkpoint-note');
+  note.textContent=message;note.hidden=!message;
+ }
+ function progress(done,total){
+  const bar=$('tsl-progress');
+  if(Number.isFinite(done)&&total>0){bar.max=total;bar.value=done;}
+  else bar.removeAttribute('value');
+ }
  let controller=null,tuningController=null,result=null,downloadUrl=null,directMp4Url=null,selected=null,selectSerial=0,userAdjustedSettings=false;
  let ordinaryPixelValue='24',lastStyle=$('video-style').value;
  let sourceDimensions=null,sourceSizeError=null,sourceSizePromise=null;
@@ -41,7 +58,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     const finish=err=>{
      window.removeEventListener('pagehide',leave);
      clearTimeout(timer);v.onloadedmetadata=null;v.onerror=null;
-     err?reject(err):resolve({width:v.videoWidth,height:v.videoHeight});
+     err?reject(err):resolve({width:v.videoWidth,height:v.videoHeight,duration:v.duration});
     };
     v.onloadedmetadata=()=>finish(v.videoWidth&&v.videoHeight?null:Error('映像トラックがありません'));
     v.onerror=()=>finish(Error('この動画の解像度を読み取れません'));
@@ -52,20 +69,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  const contour=()=>isContourMode($('video-style').value);
  const gridForStyle=(w,h,cell)=>($('video-style').value==='shift'?shiftGrid:$('video-style').value==='paint'?paintGrid:mode4Grid)(w,h,cell);
  let mode4Size=$('video-mode4-size').value,paintSize=mode4Size,shiftSize='20';
- function updateCellSizes(){
-  const field=$('video-mode4-size'),small=field.querySelector('option[value="20"]');
-  const shift=$('video-style').value==='shift';
-  for(const item of [...field.options])if(item.dataset.shiftOnly&&!shift)item.remove();
-  if(shift&&!field.querySelector('[data-shift-only]'))for(const cell of shiftSizes.filter(n=>n>60)){
-   const option=new Option(cell+'×'+cell+'px',String(cell));option.dataset.shiftOnly='1';field.add(option);
-  }
-  if(shift||$('video-style').value==='paint'){
-   if(!small)field.add(new Option('20×20px','20'));
-  }else if(small){
-   if(field.value==='20')field.value='60';
-   small.remove();
-  }
- }
+ function updateCellSizes(){setCellOptions($('video-mode4-size'),$('video-style').value);}
  const compatibleCheckpoint=job=>{
   const native16=job?.config?.['video-font-render']==='native16';
   const mode=job?.config?.['video-style'];
@@ -93,12 +97,15 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  function syncControls(){
   const value=!!(controller||tuningController);
   $('tab-player').disabled=value||isExporting();
-  for(const id of ['video-file','video-choose','converter-settings','video-direct-mp4'])$(id).disabled=value;
+  for(const id of ['video-file','video-choose','converter-settings','advanced-fields','video-direct-mp4'])$(id).disabled=value;
   const missingDimensions=($('video-mode').value==='pc98'||contour())&&!sourceDimensions;
   $('convert-tsl').disabled=value||!selected||missingDimensions;
   $('cancel-tsl').hidden=!controller;
+  $('convert-tsl').hidden=!!controller;
+  $('panel-converter').classList.toggle('is-converting',!!controller);
+  $('panel-converter').classList.toggle('has-result',!!result&&!controller);
   $('auto-tune').disabled=!!controller||(!tuningController&&(!selected||missingDimensions));
-  $('auto-tune').textContent=tuningController?'解析を中止':'おまかせ設定（無料・端末内）';
+  $('auto-tune').textContent=tuningController?'解析を中止':'おまかせ画質設定';
   $('preview-tsl').disabled=value||!result;
   $('preview-tsl-full').disabled=value||!result;
  }
@@ -144,17 +151,17 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   if(selected)resetMp4Choice();
   selected=file;sourceDimensions=null;sourceSizeError=null;
   clearResult();const serial=++selectSerial;
-  $('video-name').textContent='選択した動画：'+file.name;
+  showSource(file);checkpoint('');$('processing-details').hidden=true;
   sourceSizePromise=probeVideoDimensions(file).then(dimensions=>{
    if(serial===selectSerial&&selected===file){
     sourceDimensions=dimensions;
-    $('video-name').textContent='選択した動画：'+file.name+'（'+dimensions.width+'×'+dimensions.height+'px）';
+    showSource(file,dimensions);
     layoutHint();syncControls();
    }
    return dimensions;
   },error=>{
    if(serial===selectSerial&&selected===file){
-    $('video-name').textContent='選択した動画：'+file.name+'（'+error.message+'）';
+    showSource(file,null,error.message);
     sourceSizeError=error.message;layoutHint();syncControls();
    }
    throw error;
@@ -162,14 +169,14 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   sourceSizePromise.catch(()=>{});
   $('convert-tsl').textContent='変換';
   $('tsl-progress').hidden=true;
-  $('converter-status').textContent='動画を選択しました。設定を確認して「変換」を押してください。';
+  $('converter-status').textContent='動画を選択しました。変換できます。';
   $('converter-detail').textContent='';
-  $('auto-tune-status').textContent='代表場面を実際に文字変換し、輪郭と階調を比較して設定を提案します。';
+  $('auto-tune-status').textContent='端末内で明るさ・コントラスト・ガンマを調整します。';
   syncControls();
   readCheckpointSummary(fileIdentity(file)).then(job=>{
    if(serial!==selectSerial||selected!==file||controller||!job||job.identity!==fileIdentity(file)||!job.done||!compatibleCheckpoint(job))return;
    if(userAdjustedSettings||tuningController)return; // Never overwrite a user choice or an in-progress analysis.
-   restoreConfig(job.config);
+   restoreConfig(job.config);$('processing-details').hidden=false;
    $('convert-tsl').textContent=job.done===job.total?'結果を復元':'続きから再開';
    $('converter-status').textContent='動画を選択しました。保存済み '+job.done.toLocaleString()+' / '+job.total.toLocaleString()+'画面から再開できます。';
    $('converter-detail').textContent='動画ファイルは再選択が必要です。変換設定は保存時の値へ戻しました。';
@@ -181,7 +188,8 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   clearResult();controller=new AbortController();syncControls();
   $('tsl-progress').removeAttribute('value');$('tsl-progress').hidden=false;
   $('converter-status').textContent='動画を読み込み中…';$('converter-detail').textContent='';
-  let last=0;
+  let last=0,savedFrames=0,saveFailed=false;
+  checkpoint('');$('processing-details').hidden=false;
   try{
    const mode=$('video-mode').value;
    if(contour())await sourceSizePromise;
@@ -194,7 +202,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     conversionMode:$('video-style').value,native16:$('video-font-render').value==='native16',
     fit:$('video-fit').value,positionX:Number($('crop-x').value)/100,positionY:Number($('crop-y').value)/100,
     checkpointConfig,
-    onCheckpointIssue:()=>{$('converter-detail').textContent='端末に途中保存できません。変換は続行しますが、閉じると再開できない場合があります。';},
+    onCheckpointIssue:()=>{saveFailed=true;checkpoint('端末に途中保存できません。画面を閉じると再開できない場合があります。');},
     onProgress:p=>{
      if(p.phase==='loading'){
       if(p.total>0)$('converter-status').textContent='輪郭補正のため場面を解析中 '+formatSeconds(p.done)+' / '+formatSeconds(p.total);
@@ -213,9 +221,11 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
       $('tsl-progress').max=p.total;$('tsl-progress').value=p.done;
       $('converter-status').textContent='保存済み '+p.done.toLocaleString()+'画面から再開します…';return;
      }
+     savedFrames=p.saved??savedFrames;
      const now=performance.now();if(now-last<150&&p.done!==p.total)return;last=now;
      $('tsl-progress').max=p.total;$('tsl-progress').value=p.done;
-     $('converter-status').textContent='変換中 '+Math.floor(p.done/p.total*100)+'% · '+p.done.toLocaleString()+' / '+p.total.toLocaleString()+'画面';
+     if(!saveFailed)checkpoint(savedFrames?'途中保存済み '+savedFrames.toLocaleString()+'画面':'最初の途中保存を待っています');
+     $('converter-status').textContent='TSL変換中 '+Math.floor(p.done/p.total*100)+'% · '+p.done.toLocaleString()+' / '+p.total.toLocaleString()+'画面';
      const gpuName=p.adapterInfo
       ?(p.adapterInfo.identified||p.adapterInfo.architecture==='Direct3D 11')?'GPU: '+p.adapterInfo.name
        :'WebGPUアダプターの機種は未識別'
@@ -227,6 +237,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
       :'';
      $('converter-detail').textContent=(p.plan.reduced?'長尺のため自動調整 · ':'')+p.plan.effectiveFps.toFixed(2)+' fps · '+(p.acceleration==='WebGPU'?'WebGPU使用':p.acceleration==='CPU（GPU精度照合）'?'CPU処理（GPUとの精度差）':'CPU処理')+(gpuName?' · '+gpuName:'')+perf+' · 経過'+formatSeconds(p.elapsed)+' · 残り約'+formatSeconds(p.remaining,'remaining')+' · 途中保存済み '+p.saved.toLocaleString()+'画面';
     }});
+   if(!saveFailed)checkpoint('');
    downloadUrl=URL.createObjectURL(result.blob);
    const a=$('tsl-download');a.href=downloadUrl;a.download=tslName(file.name,result.plan.conversionMode);
    $('tsl-result').hidden=false;
@@ -239,6 +250,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(usesDotPalette(result.plan.conversionMode)?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
     ' · '+result.plan.count.toLocaleString()+'画面 · '+formatSeconds(result.plan.duration,'total')+' · '+(result.blob.size/1024/1024).toFixed(2)+' MB'+(result.plan.reduced?' · 長尺のためフレームレートを自動調整':'');
    if(directMP4&&mp4Requested){
+    progress();
     if(result.plan.duration>300)throw Error('音声付きMP4は300秒以内の動画に対応しています（TSLは保存可能）');
     const bytes=await result.blob.arrayBuffer();
     const started=performance.now();
@@ -251,8 +263,9 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
        stage==='audio-encoding'?'元音声と映像を合成中…':'TSL映像をエンコード中…';},
      onResolution:(w,h)=>{$('converter-detail').textContent='MP4解像度 '+w+'×'+h+' · TSL '+result.plan.count.toLocaleString()+'画面';},
      onProgress:(seconds,total)=>{
+      progress(seconds,total);
       const t=Math.floor(seconds);
-      if(t!==last){last=t;$('converter-status').textContent='音声付きMP4変換中 '+Math.round(seconds/total*100)+'% · '+formatSeconds(seconds)+' / '+formatSeconds(total,'total');}
+      if(t!==last){last=t;$('converter-status').textContent='MP4書き出し中 '+(total>0?Math.round(seconds/total*100)+'% · '+formatSeconds(seconds)+' / '+formatSeconds(total,'total'):formatSeconds(seconds));}
      }
     });
     if(controller.signal.aborted)throw new DOMException('変換を中止しました','AbortError');
@@ -265,18 +278,28 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
    }
   }catch(e){
    const hasTSL=!!result;
+   if(!hasTSL&&!saveFailed){
+    const saved=await readCheckpointSummary(fileIdentity(file)).catch(()=>null);
+    const matches=saved&&Object.entries(checkpointConfig).every(([id,v])=>saved.config?.[id]===v);
+    if(matches&&compatibleCheckpoint(saved)&&saved.done>0){
+     savedFrames=saved.done;
+     checkpoint('途中保存済み '+saved.done.toLocaleString()+' / '+saved.total.toLocaleString()+'画面。同じ動画と設定で再開できます。');
+    }else{savedFrames=0;checkpoint('途中保存はありません。');}
+   }
    if(!hasTSL)clearResult();
    $('converter-status').textContent=e.name==='AbortError'?'変換を中止しました':(hasTSL?'TSLは完成しましたが、MP4作成に失敗: ':'変換できません: ')+e.message;
    $('converter-detail').textContent=hasTSL?'完成したTSLは下のボタンから保存できます。':'';
    $('tsl-progress').hidden=true;
-  }finally{resetMp4Choice();controller=null;syncControls();$('convert-tsl').textContent='変換';}
+  }finally{resetMp4Choice();controller=null;syncControls();$('tsl-progress').hidden=true;$('convert-tsl').textContent=!result&&savedFrames&&!saveFailed?'続きから再開':result?'もう一度変換':'変換';
+   if(result&&!document.hidden)$('result-title').focus();
+  }
  }
  async function runAutoTune(){
   if(tuningController){tuningController.abort();return;}
   if(controller||isExporting()||!selected)return;
   const file=selected,serial=selectSerial,tune=new AbortController();
   tuningController=tune;syncControls();
-  $('auto-tune-status').textContent='動画を端末内で読み込んでいます…';
+  $('auto-tune-status').textContent='端末内で解析中です。「解析を中止」で止められます。';
   try{
    const {width,height}=selectedGrid();
    const recommended=await analyzeVideoTone(file,{
@@ -295,7 +318,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
    $('video-contrast').value=String(recommended.contrast);
    $('video-gamma').value=String(recommended.gamma);
    userAdjustedSettings=true;
-   $('auto-tune-status').textContent=recommended.scenes+'場面を解析 · 明るさ '+(recommended.brightness>=0?'+':'')+recommended.brightness+' / コントラスト '+recommended.contrast.toFixed(2)+' / ガンマ '+recommended.gamma.toFixed(2)+'。お好みで微調整できます。';
+   $('auto-tune-status').textContent=recommended.scenes+'場面を解析 · 明るさ '+(recommended.brightness>=0?'+':'')+recommended.brightness+' / コントラスト '+recommended.contrast.toFixed(2)+' / ガンマ '+recommended.gamma.toFixed(2)+'。設定に反映しました。';
    $('converter-status').textContent='おすすめの画質設定を入力しました。「変換」を押すと開始します。';
   }catch(e){
    $('auto-tune-status').textContent=e.name==='AbortError'?'解析を中止しました。設定は変更していません。':'自動解析できませんでした：'+e.message;
@@ -326,15 +349,19 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   const quality=$('video-style').value==='quality',halftone=$('video-style').value==='halftone',artisan=contour();
   $('tone-edge').hidden=quality||halftone||artisan;
   $('video-mode4-size-setting').hidden=!artisan;
+  $('cell-note').hidden=!artisan;
+  $('mode-description').textContent=describeMode($('video-style').value);
   const native16=$('video-font-render').value==='native16';
-  // Keep the second grid column occupied for both font rendering choices.
-  // Hiding this label made every subsequent converter setting jump up a row.
   if(pc&&$('video-font-render').value!=='native16')$('video-font-render').value='native16';
   $('video-font-render').disabled=pc||artisan;
   $('video-font-px').disabled=pc||native16||artisan;
   $('video-fit').disabled=pc||(artisan&&!outputPreset(mode));
+  $('video-font-render').closest('label').hidden=pc||artisan;
+  $('video-font-setting').hidden=$('video-font-px').disabled;
+  $('video-fit').closest('label').hidden=$('video-fit').disabled;
+  for(const id of ['crop-x','crop-y'])$(id).closest('label').hidden=pc&&artisan;
   if($('video-style').value==='shift'){
-   $('layout-hint').textContent='モード6は試験的な文字アート変換機能です。変換に時間がかかる場合があります。今後、仕様や変換方式が変更される可能性があります。';
+   $('layout-hint').textContent=pc?'元動画の寸法を使用します。':'選択した出力寸法に文字を配置します。';
    return;
   }
   if($('video-style').value==='paint'){
