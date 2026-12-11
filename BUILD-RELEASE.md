@@ -1,6 +1,6 @@
-# v0.3.52 公開版のビルド
+# v0.3.53 公開前確認版のビルド
 
-公開版 v0.3.52 のタグは windows-v0.3.52 です。Node.js 22 と package-lock.json の依存関係を使用します。
+基準は windows-v0.3.52（29eaddb90c570836c589a6de2ec1ccb6d3225605）です。Node.js 22 と package-lock.json の依存関係を使用します。
 
     npm ci
     npm test
@@ -14,7 +14,7 @@ Web/PWA の配布物は dist の内容です。配布ZIPには dist の直下か
 
     python scripts/build-windows-paint.py --source-zip "<v0.3.49 ソースZIP>" --runtime-zip "<v0.3.49 Windows ZIP>" --toolchain "<llvm-mingw のディレクトリ>" --patch "<GNU patch 実行ファイル>" --out verification/private/windows-review
 
-正式版の配布用READMEを生成するときは --official を付けます。スクリプトは両方の入力のSHA-256を確認し、公開版Windowsソースにモード5、v0.3.51、v0.3.52の差分を適用してランチャーとアプリをビルドします。出力先に配布ZIP、ZIP内にファイル別の SHA256SUMS.json と RELEASE-BUILD.json を作ります。
+正式版の配布用READMEを生成するときは --official を付けます。スクリプトは両方の入力のSHA-256を確認し、公開版Windowsソースにモード5、v0.3.51、v0.3.52、v0.3.53の差分を適用してランチャーとアプリをビルドします。出力先に配布ZIP、ZIP内にファイル別の SHA256SUMS.json と RELEASE-BUILD.json を作ります。
 
 ## 回帰試験
 
@@ -30,3 +30,7 @@ Chrome実行ファイルを CHROME_PATH、起動したローカルプレイヤ�
     node tests/tsl-boundary.mjs <試験用の新規フォルダー>
 
 実際に256 MiB・10,000フレームのTSLを生成し、再解析、1バイト前後、9,999／10,001フレームを確認します。生成先には約257 MiBの空き容量が必要です。
+
+## モード6の比較
+
+既存の変換比較スクリプトに PARITY_MODE=shift を指定すると7サイズを試験します。PAINT_DIST にビルド済み資材、PAINT_CLIP に音声付き動画（17フレーム以上）、PAINT_RESULTS に出力先を指定します。最初にhome.22で PAINT_REFERENCE=1 を指定し、公開版の PAINT_ORACLE にその results.json を指定します。WindowsのGPU用PTX、OpenCLソース、ブラシ表は scripts/windows/shift-kernels に格納しています。

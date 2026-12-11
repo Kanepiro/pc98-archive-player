@@ -10,7 +10,7 @@ const context=await browser.newContext({viewport:{width:390,height:844},isMobile
 const page=await context.newPage(),errors=[],uploads=[];
 page.on('pageerror',e=>errors.push(e.message));
 page.on('request',r=>{if(!['GET','HEAD'].includes(r.method()))uploads.push({url:r.url(),method:r.method()});});
-const results={url,environment:'Linux Google Chrome, 390x844 mobile emulation; not Windows or Android hardware',checks:[],errors};
+const results={url,environment:process.platform+' Chrome, 390x844 mobile emulation',checks:[],errors};
 async function choose(path){
  await page.setInputFiles('#video-file',resolve('verification/private/'+path));
  assert.match(await page.locator('#converter-status').textContent(),/動画を選択しました/);
@@ -51,8 +51,8 @@ try{
  assert.equal(await page.locator('#tsl-result').isVisible(),false);
  results.checks.push('Cancel mid-conversion releases worker and hides incomplete result');
  await page.setInputFiles('#video-file',{name:'broken.mp4',mimeType:'video/mp4',buffer:Buffer.from('not an mp4')});
- await page.click('#convert-tsl');
- await page.waitForFunction(()=>document.querySelector('#converter-status').textContent.startsWith('変換できません'));
+ await page.waitForFunction(()=>document.querySelector('#video-name').textContent.includes('解像度を読み取れません'));
+ assert.equal(await page.locator('#convert-tsl').isDisabled(),true);
  results.checks.push('Corrupt MP4 displays a recoverable error');
  await choose('350frames.mp4');const large=await download();
  assert.equal(large.data.frames.length,350);assert.ok(Math.abs(large.data.duration-35)<1e-8);
@@ -89,7 +89,9 @@ try{
  results.checks.push('9:16 and device-ratio TSL; native/fallback fullscreen uses shared canvas without glyph distortion');
  await context.setOffline(true);await page.reload();await page.click('#tab-converter');await choose('short.mp4');await download();
  results.checks.push('Offline reload, local MP4 conversion and download');await context.setOffline(false);
- await page.setViewportSize({width:1280,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.setViewportSize({width:1280,height:900});
+ await page.reload();await page.waitForFunction(()=>!!window.playerDiagnostics);await page.click('#tab-converter');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  results.checks.push('Desktop width and mobile width fit without horizontal overflow');
  const dropFile=await readFile('verification/private/short.mp4');
  const transfer=await page.evaluateHandle(bytes=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(bytes)],'drop.mp4',{type:'video/mp4'}));return dt;},[...dropFile]);

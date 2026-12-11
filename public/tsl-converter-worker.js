@@ -14,7 +14,8 @@ self.onmessage=async({data:d})=>{
    }else{
     quality=isContourMode(d.mode)?createMode4Converter(d.atlas,d.mode4CellSize??60,d.mode):new QualityConverter(d.atlas,d.sample);
     quality.restore(d.state);
-    if(!isContourMode(d.mode))await quality.enableWebGPU(d.width,d.height);
+    if(d.mode==='shift')quality.enableAcceleration();
+    else if(!isContourMode(d.mode))await quality.enableWebGPU(d.width,d.height);
    }
    self.postMessage({ready:true,gpuAvailable:!!quality?.gpuMatcher||!!tones});return;
   }
@@ -24,7 +25,7 @@ self.onmessage=async({data:d})=>{
   }
   const pixels=new Uint8ClampedArray(d.pixels);
   let frame,acceleration='CPU';
-  if(['artisan','quality','paint'].includes(d.options.conversionMode)){
+  if(['artisan','quality','paint','shift'].includes(d.options.conversionMode)){
    frame=await quality.convertAccelerated(pixels,d.width,d.height,d.options);
    acceleration=quality.acceleration;
   }else{

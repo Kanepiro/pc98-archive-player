@@ -13,7 +13,7 @@ PUBLIC = Path(__file__).resolve().parents[1] / "app"
 def grid_metadata(line, columns, rows):
     _, _, version, cell, w, h = line.split()
     version, cell, w, h = map(int, (version, cell, w, h))
-    if (version != 2 or cell not in (20,30,40,60)
+    if (version != 2 or cell not in (20,30,40,60,80,100,120)
             or min(w,h) < 1 or w*h > 3840*2160
             or (math.ceil(w/cell), math.ceil(h/cell)) != (columns,rows)):
         raise ValueError("Invalid paint viewport")

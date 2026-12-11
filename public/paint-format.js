@@ -3,7 +3,8 @@ const paintCodes=[33951,33148,33104,33105,33115,37873,33952,33122,33417,33420,33
 import {shiftGrid,shiftIds} from './tsl-shift-grid.js';
 
 export const paintSizes=Object.freeze([20,30,40,60]);
-export const isContourMode=mode=>mode==='artisan'||mode==='paint';
+export const usesDotPalette=mode=>mode==='paint'||mode==='shift';
+export const isContourMode=mode=>mode==='artisan'||usesDotPalette(mode);
 // Separate persisted jobs and filter state from every previous public and home engine.
 export const paintEngine=cell=>55000+cell;
 export function validatePaintState(state,cell,cols,rows){

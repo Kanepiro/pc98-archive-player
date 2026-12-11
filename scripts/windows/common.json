@@ -18,5 +18,9 @@
   "public/mobile/changelog.html",
   "tests/tsl-boundary.mjs",
   "tests/converter.test.mjs",
-  "tests/output-presets.test.mjs"
+  "tests/output-presets.test.mjs",
+  "public/shift-converter.js",
+  "public/shift-state.js",
+  "tests/shift-converter.test.mjs",
+  "tests/shift-v2.test.mjs"
 ]

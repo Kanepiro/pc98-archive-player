@@ -54,6 +54,7 @@ try {
         if(firstAttempt&&String(url).includes('tsl-export-worker.js')){
           firstAttempt=false;
           this.postMessage=()=>{
+            queueMicrotask(()=>this.onmessage?.({data:{type:'parsed',fixedOutput:false}}));
             queueMicrotask(()=>this.onmessage?.({
               data:{type:'error',message:'Simulated Full-HD codec unavailable'}
             }));

@@ -65,3 +65,7 @@ TSLはCP932のテキストを使用する。改ページ（行頭の0x0C）で�
 通常のWeb・Windows試験では CHROME_PATH にChrome実行ファイルを指定できる。Windowsでは先に配布EXEを起動する。PWA試験では専用ChromeプロファイルにPWAをインストールして起動し、TSL_CDP にそのローカルデバッグURLを指定する。検証用Chromeでは --disable-accelerated-2d-canvas、--disable-lcd-text、--font-render-hinting=none、--force-color-profile=srgb を指定する。PWA試験は専用アプリウィンドウ、オフライン再読込とService Worker制御を確認する。初回検証では配信元も停止した。
 
 テストは各ファイルのSHA-256を先に調べ、読み込み・再生・シーク・終端・画素のいずれかが異なれば失敗する。TSL_RESULTS で結果JSONの保存先を指定できる。TSL_CASE で1件だけ選択できる。正式なリリース判定では全件を実行する。異なるブラウザー版で描画差が出たときは、同じブラウザーの正本を再生して根拠を記録する。
+
+## v0.3.53のモード6変換
+
+公開版からもCP932のTASL Ver.1.08、TASL_SHIFT_GRID 2、TASL_MODE4_OFFSETS、TASL_MODE4_TIMINGを書き出します。画面の端数は指定の出力寸法で切り出します。256 MiB・10,000画面までです。再開用の内部識別は63000＋セルサイズです。フレームと文字ID・位置・陰影・場面・セル署名を端末に保持します。

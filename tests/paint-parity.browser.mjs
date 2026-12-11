@@ -11,6 +11,8 @@ import {promisify} from 'node:util';
 // fallbacks when its native services are absent. Both origins only serve files.
 const {PAINT_DIST, PAINT_CLIP, PAINT_RESULTS, CHROME_PATH, PAINT_REFERENCE, PAINT_CPU}=process.env;
 assert.ok(PAINT_DIST && PAINT_CLIP && PAINT_RESULTS);
+const mode=process.env.PARITY_MODE??'paint';
+assert.ok(['paint','shift'].includes(mode));
 const root=resolve(PAINT_DIST), reference=PAINT_REFERENCE==='1';
 const types={'.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.otf':'font/otf'};
 const server=createServer(async(req,res)=>{
@@ -54,26 +56,28 @@ const timer=cdp?setInterval(()=>{
  if(!sampling)pendingSample=measure().catch(e=>console.error(e.message));
 },5000):null;
 try{
- for(const cell of (process.env.PAINT_CELLS??'20,30,40,60').split(',').map(Number)){
+ for(const cell of (process.env.PAINT_CELLS??(mode==='shift'?'20,30,40,60,80,100,120':'20,30,40,60')).split(',').map(Number)){
   const context=await browser.newContext(),page=await context.newPage();
   const requests=[];
   page.on('request',r=>{if(!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:')||r.url().includes('/api/'))requests.push(r.url());});
   await page.goto(origin);await page.setInputFiles('input',PAINT_CLIP);
   const modes=reference?['reference']:process.env.PAINT_LONG||process.env.PAINT_ONCE?['whole']:['whole','interrupt','resume'];
   for(const run of modes){
-   const record=await page.evaluate(async({cell,run,long,probeOptions})=>{
+   const record=await page.evaluate(async({cell,run,long,probeOptions,mode})=>{
     const {convertVideo}=await import('/video-to-tsl.js');
     const source=document.querySelector('input').files[0];
     // A distinct source identity forces the interrupted run to start empty.
     const file=new File([source],(run==='whole'?'continuous-':'')+source.name);
     const controller=new AbortController(),issues=[];
+    const backends={};
     let resumed=0,done=0,maxHeap=0,fill=[0,0,0,0],started=performance.now();
     try{
-     const result=await convertVideo(file,{conversionMode:'paint',mode4CellSize:cell,fit:'cover',
+     const result=await convertVideo(file,{conversionMode:mode,mode4CellSize:cell,fit:'cover',
       fps:long?5:10,checkpointAllowed:run!=='reference',...probeOptions,signal:controller.signal,
       onCheckpointIssue:e=>issues.push(e.message),onProgress:p=>{
        if(p.phase==='resumed')resumed=p.done;
        if(p.phase==='converting'){
+        backends[p.acceleration]=(backends[p.acceleration]??0)+1;
         done=p.done;maxHeap=Math.max(maxHeap,performance.memory?.usedJSHeapSize??0);
         p.perf?.fillCounts?.forEach((n,i)=>fill[i]+=n);
         if(run==='interrupt'&&p.saved===16)controller.abort();
@@ -90,12 +94,12 @@ try{
       media=Array.from(new Uint8Array(await blob.arrayBuffer()));
      }
      return {cell,run,hash,bytes:bytes.byteLength,frames:parsed.frames.length,seconds:parsed.duration,width:parsed.shiftWidth,height:parsed.shiftHeight,
-      elapsed,fill,resumed,issues,peakMainJSHeapBytes:maxHeap,kernels:result.paintTimings?.kernelMilliseconds,media,
+      elapsed,backends,fill,resumed,issues,peakMainJSHeapBytes:maxHeap,kernels:result.paintTimings?.kernelMilliseconds,media,
       tsl:media?Array.from(new Uint8Array(bytes)):undefined};
     }catch(error){if(run==='interrupt'&&error.name==='AbortError')return {cell,run,done,issues};throw error;}
-   },{cell,run,long:!!process.env.PAINT_LONG,probeOptions});
-   if(record.media){await writeFile(resolve(PAINT_RESULTS,'paint-'+cell+'.mp4'),Buffer.from(record.media));delete record.media;}
-   if(record.tsl){await writeFile(resolve(PAINT_RESULTS,'paint-'+cell+'.TSL'),Buffer.from(record.tsl));delete record.tsl;}
+   },{cell,run,long:!!process.env.PAINT_LONG,probeOptions,mode});
+   if(record.media){await writeFile(resolve(PAINT_RESULTS,mode+'-'+cell+'.mp4'),Buffer.from(record.media));delete record.media;}
+   if(record.tsl){await writeFile(resolve(PAINT_RESULTS,mode+'-'+cell+'.TSL'),Buffer.from(record.tsl));delete record.tsl;}
    results.runs.push(record);
    await writeFile(resolve(PAINT_RESULTS,'results.json'),JSON.stringify(results,null,2));
    console.log(cell,run,record.hash??record.done);

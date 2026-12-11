@@ -1,3 +1,5 @@
+import {shiftGrid} from './tsl-shift-grid.js';
+import {shiftEngine,validateShiftState,shiftBrushCounts} from './shift-state.js';
 import {paintGrid,paintEngine,validatePaintState,isContourMode} from './paint-format.js';
 import {ensureTaslFont} from './tasl-font.js';
 import {makePlan,fitRect,densityRamp,TSLWriter,optionsFor,pc98GridFromPixels,pc98SourceDrawRect} from './tsl-converter-core.js';
@@ -57,7 +59,7 @@ function readQualityState(worker,signal){
 }
 export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIssue=()=>{},checkpointConfig={},...input}={}) {
  await ensureTaslFont();
- check(signal);let options=optionsFor({...input,...(isContourMode(input.conversionMode)?{mode4CellSize:input.mode4CellSize??60,mode4Cell60:(input.mode4CellSize??60)===60}:{})});
+ check(signal);let options=optionsFor({...input,...(isContourMode(input.conversionMode)?{mode4CellSize:input.mode4CellSize??(input.conversionMode==='shift'?20:60),mode4Cell60:(input.mode4CellSize??(input.conversionMode==='shift'?20:60))===60}:{})});
  const {fit='contain',positionX=.5,positionY=.5,sourceGrid=false}=input;
  if(!['contain','cover'].includes(fit)||![positionX,positionY].every(x=>Number.isFinite(x)&&x>=0&&x<=1))throw Error('切り抜き設定が不正です');
  if(!file||file.size===0)throw Error('空のファイルです');
@@ -73,13 +75,13 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   if(video.videoWidth*video.videoHeight>3840*2160)throw Error('動画の解像度は4K（約830万画素）以下にしてください');
   // Source-resolution PC-98 mode always derives the grid from actual decoded
   // video metadata, never a size preset or a stale UI value.
-  const paint=options.conversionMode==='paint';
+  const paint=options.conversionMode==='paint',shift=options.conversionMode==='shift';
   if(paint){
    options=optionsFor({...options,...paintGrid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
    const {PaintSource}=await import('./paint-source.js');
    paintSource=new PaintSource(signal??new AbortController().signal,(stage,done,total)=>onProgress({phase:'loading',done,total}));
    await paintSource.preparePaintSource(file);
-  }else if(options.conversionMode==='artisan')options=optionsFor({...options,...mode4Grid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
+  }else if(shift||options.conversionMode==='artisan')options=optionsFor({...options,...(shift?shiftGrid:mode4Grid)(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
   else if(sourceGrid){
    const native=pc98GridFromPixels(video.videoWidth,video.videoHeight);
    options=optionsFor({...options,width:native.width,height:native.height,native16:true});
@@ -89,9 +91,10 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    ?(plan.width*plan.height<=3000?10:6):options.conversionMode==='quality'?6:4;
   canvas.width=isMode4Grid(options)?plan.width*mode4Cell(options)/2:plan.width*sample;canvas.height=isMode4Grid(options)?plan.height*mode4Cell(options):plan.height*sample;
   const ctx=canvas.getContext('2d',{willReadFrequently:true,alpha:false});
-  const rect=isMode4Grid(options)&&options.outputWidth?fitRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,1,fit,positionX,positionY):isMode4Grid(options)?{x:Math.floor((canvas.width-video.videoWidth)/2),y:Math.floor((canvas.height-video.videoHeight)/2),width:video.videoWidth,height:video.videoHeight}:sourceGrid?
+  const rect=isMode4Grid(options)&&options.outputWidth?fitRect(video.videoWidth,video.videoHeight,options.shiftWidth??canvas.width,options.shiftHeight??canvas.height,1,fit,positionX,positionY):isMode4Grid(options)?{x:Math.floor((canvas.width-video.videoWidth)/2),y:Math.floor((canvas.height-video.videoHeight)/2),width:video.videoWidth,height:video.videoHeight}:sourceGrid?
    pc98SourceDrawRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,positionX,positionY):
    fitRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,.5,fit,positionX,positionY);
+  if(shift&&options.outputWidth){rect.x+=Math.floor((canvas.width-options.shiftWidth)/2);rect.y+=Math.floor((canvas.height-options.shiftHeight)/2);}
   if(paint&&(rect.width>video.videoWidth||rect.height>video.videoHeight))ctx.imageSmoothingQuality='high';
   const ramp=options.conversionMode==='legacy'?calibrateRamp():undefined;
   let writer=new TSLWriter(plan),checkpoint=null,checkpointEnabled=true,resumeStart=0,saved=0,resumeState=null;
@@ -99,21 +102,25 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
   // The video itself is deliberately NOT persisted.
   try{
    const identity=fileIdentity(file);
-   const baseEngineVersion=paint?paintEngine(mode4Cell(options)):options.conversionMode==='artisan'?mode4Engine(mode4Cell(options)):options.conversionMode==='quality'?(options.native16?8:7):options.conversionMode==='halftone'?(options.native16?15:14):(options.native16?3:2);
+   const baseEngineVersion=shift?shiftEngine(mode4Cell(options)):paint?paintEngine(mode4Cell(options)):options.conversionMode==='artisan'?mode4Engine(mode4Cell(options)):options.conversionMode==='quality'?(options.native16?8:7):options.conversionMode==='halftone'?(options.native16?15:14):(options.native16?3:2);
    const engineVersion=baseEngineVersion+(!isMode4Grid(options)&&sourceGrid?20:0);
    const signature=JSON.stringify([engineVersion,identity,await fingerprint(file),
     [options.mode4ScoreLimit,options.mode4BlurSigma,options.mode4EdgeHigh,options.mode4EdgeLow,options.mode4MinEdge,options.width,options.height,options.fps,options.brightness,options.contrast,options.gamma,options.edge,options.conversionMode,options.native16,sourceGrid,fit,positionX,positionY,...(options.outputWidth?[options.outputWidth,options.outputHeight]:[])],
     [video.videoWidth,video.videoHeight,video.duration,plan.count]]);
-   const previous=await readCheckpoint(signature,paint);
+   const previous=await readCheckpoint(signature,shift?'shift':paint);
    if(previous){
     try{
+     if(shift&&previous.job.done){
+      if(previous.job.engineVersion!==baseEngineVersion)throw Error('モード6の保存形式が異なります');
+      validateShiftState(previous.qualityState,mode4Cell(options),plan.width/2,plan.height,shiftBrushCounts[mode4Cell(options)]);
+     }
      if(paint&&previous.job.done){
       validatePaintState(previous.qualityState,mode4Cell(options),plan.width/2,plan.height);
       if(previous.job.engineVersion!==baseEngineVersion)throw Error('モード5の保存形式が異なります');
      }
      for(const chunk of previous.chunks)writer.resumeChunk(chunk);
      if(writer.frames!==previous.job.done)throw Error('途中データの画面数が一致しません');
-     if(['quality','artisan','paint'].includes(options.conversionMode)&&writer.frames>0){
+     if(['quality','artisan','paint','shift'].includes(options.conversionMode)&&writer.frames>0){
       if(!previous.qualityState)throw Error('文字の時間状態が保存されていません');
       resumeState=previous.qualityState;
      }
@@ -143,7 +150,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
      :options.conversionMode==='quality'?makeGlyphAtlas(sample):null;
     await new Promise((resolve,reject)=>{
      check(signal);
-     const timeout=setTimeout(()=>finish(Error('文字パレットの準備がタイムアウトしました')),30000);
+     const timeout=setTimeout(()=>finish(Error('文字パレットの準備がタイムアウトしました')),shift?120000:30000);
      const finish=error=>{
       clearTimeout(timeout);worker.onmessage=null;worker.onerror=null;
       signal?.removeEventListener('abort',cancel);
@@ -164,7 +171,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    frameReader=await paintSource.reader(plan.steps.slice(resumeStart).map(step=>step.time),{
     pw:canvas.width,ph:canvas.height,rect,cell:mode4Cell(options),smoothing:ctx.imageSmoothingQuality
    });
-  }else if(options.conversionMode==='artisan'&&resumeStart<plan.count){
+  }else if((shift||options.conversionMode==='artisan')&&resumeStart<plan.count){
    const {createVideoFrameReader}=await import('./video-frame-reader.js');
    frameReader=await createVideoFrameReader(file,
     plan.steps.slice(resumeStart).map(s=>s.time),{signal});
@@ -240,7 +247,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    if(ready.error)throw ready.error;
    const {pixels,semantic,time,decodedSecond,decodeMs,decodeWaitMs,captureMs,visionMetric}=ready.value;
    // This canvas has alpha:false, so its alpha channel is exactly 255.
-   const converting=convertFrame(worker,pixels,plan.width,plan.height,{...options,...(paint?{paintLuma:ready.value.paintLuma,paintScene:ready.value.paintScene}:{}),ramp,sample,semantic,mode4Opaque:true},signal);
+   const converting=convertFrame(worker,pixels,plan.width,plan.height,{...options,...(paint?{paintLuma:ready.value.paintLuma,paintScene:ready.value.paintScene}:shift?{shiftScene:ready.value.paintScene}:{}),ramp,sample,semantic,mode4Opaque:true},signal);
    captured=capturePipeline&&i+1<plan.count?prefetch(i+1):null;
    const converted=await converting;
    if(converted.perf)Object.assign(converted.perf,{decodeMs,decodeWaitMs,captureMs,capturePipeline});
@@ -250,7 +257,7 @@ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIs
    if(pending.length>=16||i===plan.count-1){
     if(checkpointEnabled){
      try{
-      const state=['quality','artisan','paint'].includes(options.conversionMode)?await readQualityState(worker,signal):null;
+      const state=['quality','artisan','paint','shift'].includes(options.conversionMode)?await readQualityState(worker,signal):null;
       await appendCheckpoint(checkpoint,startIndex,pending,state);
       saved=i+1;
      }catch(e){

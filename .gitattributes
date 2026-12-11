@@ -1,3 +1,5 @@
 
 # The supplied CP932 palette is an exact binary authority, including CRLF.
 public/mode4-palette.txt -text -diff
+scripts/windows/shift-kernels/* -text
+scripts/windows/v0.3.53.patch text eol=lf

@@ -1,7 +1,7 @@
 import {dotFillLevel} from './paint-dot-fill.js';
 
 const shadeThresholds=[85,120,155];
-function dot(a,b){let sum=0;for(let i=0;i<a.length;i++)sum+=a[i]*b[i];return sum;}
+export function dot(a,b){let sum=0;for(let i=0;i<a.length;i++)sum+=a[i]*b[i];return sum;}
 // Two edge responses on opposite sides of a narrow pen line often fall in
 // the same cell. A consistent centre across six slices is a single stroke.
 function straightStroke(mask){
@@ -76,14 +76,15 @@ function toneTiles(gray,cols,rows){
  }
  return tiles;
 }
-function measureStroke(target,ink,w,start){
+function measureStroke(target,ink,w,start,contours){
  const tile=new Float32Array(64);
  for(let y=0;y<8;y++)for(let x=0;x<8;x++)tile[y*8+x]=ink[start+y*w+x];
  // Every straightened ribbon has norm above the surface gate, so strong
  // strokes in the surface-only path need no further straight-line test.
- target.norm=Math.sqrt(dot(tile,tile));if(target.norm>=1.5)return;
- straightStroke(tile);
+ if(!contours){target.norm=Math.sqrt(dot(tile,tile));if(target.norm>=1.5)return;}
+ const straight=straightStroke(tile);
  target.norm=Math.sqrt(dot(tile,tile));
+ if(contours){target.straight=straight;target.tile=tile;}
 }
 function chooseShade(tiles,cols,rows){
  const rim=[];
@@ -109,25 +110,25 @@ export function motionPrior(tiles,previous,c,cols){
   const score=difference(tiles[c].signature,previous.signatures.subarray(k*16,k*16+16))+3*(Math.abs(dx)+Math.abs(dy));
   if(score<best){best=score;from=k;}
  }
- return best<21?{fillLevel:previous.fillLevels[from]}:null;
+ return best<21?{id:previous.ids?.[from],fillLevel:previous.fillLevels[from],weight:.105*(1-best/21)}:null;
 }
 
 export function surfaceTone(tile,shade,prior){
  return tile.norm<1.5&&shade>56?dotFillLevel(shade,shadeThresholds,prior?.fillLevel):0;
 }
 
-export function analyzeSurface(gray,cols,rows,o,history,scene,outlineChars=null){
+export function analyzeSurface(gray,cols,rows,o,history,scene,outlineChars=null,contours=false){
  if(gray.length!==cols*rows*64)throw Error('面判定の輝度寸法が一致しません');
  if((o.contrast??1)!==1||(o.brightness??0)!==0||(o.gamma??1)!==1){
   const lut=Uint8Array.from({length:256},(_,i)=>Math.round(255*Math.pow(Math.min(1,Math.max(0,((i-127.5)*(o.contrast??1)+127.5+(o.brightness??0)*2.55)/255)),o.gamma??1)));
   gray=gray.map(v=>lut[v]);
  }
  const tiles=toneTiles(gray,cols,rows),shades=chooseShade(tiles,cols,rows);
- const active=Uint8Array.from(shades,(shade,c)=>shade>56&&(!outlineChars||outlineChars[c]==='　'));
- if(active.some(Boolean)){
+ const active=contours?null:Uint8Array.from(shades,(shade,c)=>shade>56&&(!outlineChars||outlineChars[c]==='　'));
+ if(!active||active.some(Boolean)){
   const w=cols*8,ink=strokeField(gray,w,rows*8,active);
-  for(let c=0;c<tiles.length;c++)if(active[c])
-   measureStroke(tiles[c],ink,w,Math.floor(c/cols)*8*w+(c%cols)*8);
+  for(let c=0;c<tiles.length;c++)if(!active||active[c])
+   measureStroke(tiles[c],ink,w,Math.floor(c/cols)*8*w+(c%cols)*8,contours);
  }
   if(history&&(history.cols!==cols||history.rows!==rows||history.signatures?.length!==tiles.length*16))history=null;
   if(history){

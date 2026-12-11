@@ -10,7 +10,7 @@ try{
  await page.goto(base+'/mobile/');
  const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url)));
  assert.ok((await page.locator('header').innerText()).includes('Web / スマホ版 · v'+version));
- assert.equal(await page.locator('#video-style option').count(),5);
+ assert.equal(await page.locator('#video-style option').count(),6);
  assert.equal(await page.locator('#video-pc-boost').count(),0);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.locator('#offline').filter({hasText:'準備済み'}).waitFor({timeout:60000});
@@ -19,11 +19,11 @@ try{
  assert.equal(identity.manifest.start_url,'/mobile/');assert.equal(identity.palette,272);
  await page.goto(base+'/windows/');assert.ok((await page.locator('header').innerText()).includes('Windows ネイティブ版 · v'));
  assert.equal(await page.locator('#video-file').count(),0);
- assert.ok((await page.locator('#windows-download').getAttribute('href')).endsWith('/releases/download/windows-v'+version+'/TASL-PC-Boost-v'+version+'-Windows-x64.zip'));
+ assert.ok((await page.locator('#windows-download').getAttribute('href')).endsWith('/releases/download/windows-v0.3.52/TASL-PC-Boost-v0.3.52-Windows-x64.zip'));
  await mkdir('verification/private/platform-split',{recursive:true});
  await page.screenshot({path:'verification/private/platform-split/windows-mobile-size.png',fullPage:true});
  await context.setOffline(true);
- await page.goto(base+'/mobile/');assert.equal(await page.locator('#video-style option').count(),5);
+ await page.goto(base+'/mobile/');assert.equal(await page.locator('#video-style option').count(),6);
  await page.goto(base+'/windows/');assert.equal(await page.locator('#windows-download').count(),1);
  await context.setOffline(false);
  await page.goto(base+'/mobile/changelog.html');assert.match(await page.locator('h1').innerText(),/Web\/PWA/);

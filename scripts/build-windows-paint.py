@@ -38,6 +38,10 @@ with zipfile.ZipFile(args.source_zip) as source:
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.49.patch")], cwd=stage, check=True)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.51.patch")], cwd=stage, check=True)
 subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.52.patch")], cwd=stage, check=True)
+subprocess.run([args.patch, "--batch", "--forward", "-p1", "-i", str(patches / "v0.3.53.patch")], cwd=stage, check=True)
+shutil.copyfile(patches / "shift-native-gpu.js", stage / "public/shift-native-gpu.js")
+shutil.copyfile(patches / "shift_match.py", stage / "native-boost/shift_match.py")
+shutil.copytree(patches / "shift-kernels", stage / "native-boost/shift-kernels")
 shutil.copyfile(patches / "lifetime.py", stage / "native-boost/lifetime.py")
 shutil.copyfile(patches / "native-tab.js", stage / "public/native-tab.js")
 for name in json.loads((patches / "common.json").read_text("utf-8")):
@@ -69,6 +73,7 @@ shutil.copytree(stage / "dist", release / "app")
 (release / "python-source").mkdir()
 for file in (stage / "native-boost").glob("*.py"):
     shutil.copyfile(file, release / "python-source" / file.name)
+shutil.copytree(stage / "native-boost/shift-kernels", release / "python-source/shift-kernels")
 tool = args.toolchain.resolve() / "bin"
 resource = out / "public-version.o"
 subprocess.run([tool / "llvm-windres.exe", "public-version.rc", resource], cwd=stage / "native-boost", check=True)

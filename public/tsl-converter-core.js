@@ -1,5 +1,5 @@
-import {paintSizes,encodeShiftFrame} from './paint-format.js';
-import {validateShiftFrame,validateShiftOffsets} from './tsl-shift-grid.js';
+import {paintSizes,usesDotPalette,encodeShiftFrame} from './paint-format.js';
+import {shiftSizes,validateShiftFrame,validateShiftOffsets} from './tsl-shift-grid.js';
 // TASL 1.08: unchanged ASCII mode 1 / Shift-JIS quality mode 3.
 import {validateOutputSize} from './tsl-output-presets.js';
 import {positionHeader} from './mode4-position60.js';
@@ -16,14 +16,15 @@ export const DEFAULTS = Object.freeze({width:79,height:27,fps:10,brightness:0,co
 export function optionsFor(input={}) {
  const o={...DEFAULTS,...input};
  if(o.outputWidth!==undefined||o.outputHeight!==undefined)validateOutputSize(o.outputWidth,o.outputHeight);
- if(o.mode4CellSize!==undefined&&!(o.conversionMode==='paint'?paintSizes:[30,40,60]).includes(o.mode4CellSize))throw Error('モード4のセルサイズが不正です');
+ if(o.mode4CellSize!==undefined&&!(o.conversionMode==='shift'?shiftSizes:o.conversionMode==='paint'?paintSizes:[30,40,60]).includes(o.mode4CellSize))throw Error('モード4のセルサイズが不正です');
+ if(o.conversionMode==='shift'&&(!shiftSizes.includes(o.mode4CellSize)||o.mode4Cell120))throw Error('モード6のセルサイズが不正です');
  if(o.conversionMode==='paint'&&(!paintSizes.includes(o.mode4CellSize)||o.mode4Cell120))throw Error('モード5のセルサイズが不正です');
  if(typeof o.native16!=='boolean')throw Error('16ドット表示の設定が不正です');
  for(const [k,min,max] of [['width',(isMode4Grid(o)||o.mode4Cell120)?2:4,isMode4Grid(o)?512:o.native16?480:160],['height',(isMode4Grid(o)||o.mode4Cell120)?1:4,isMode4Grid(o)?256:o.native16?240:100],['fps',1,30],['brightness',-100,100],['contrast',.25,3],['gamma',.4,2.5],['edge',0,1]]) {
   if(!Number.isFinite(o[k])||o[k]<min||o[k]>max)throw Error('設定値が範囲外です: '+k);
  }
  if(!Number.isInteger(o.width)||!Number.isInteger(o.height))throw Error('文字数は整数で指定してください');
- if(!['legacy','halftone','quality','artisan','paint'].includes(o.conversionMode))throw Error('変換方式が不正です');
+ if(!['legacy','halftone','quality','artisan','paint','shift'].includes(o.conversionMode))throw Error('変換方式が不正です');
  return o;
 }
 export function makePlan(duration,input={}) {
@@ -174,10 +175,10 @@ export function rgbaToASCII(pixels,width,height,{brightness=0,contrast=1,gamma=1
 }
 export function tslName(name,conversionMode='legacy') {
  const stem=String(name||'video').replace(/\.[^.]+$/,'').replace(/[\x00-\x1f\\/]/g,'_');
- return (stem||'video')+(conversionMode==='quality'?'_Mode3':conversionMode==='halftone'?'_Mode2':conversionMode==='paint'?'_Mode5':conversionMode==='artisan'?'_Mode4':'')+'.TSL';
+ return (stem||'video')+(conversionMode==='quality'?'_Mode3':conversionMode==='halftone'?'_Mode2':conversionMode==='shift'?'_Mode6':conversionMode==='paint'?'_Mode5':conversionMode==='artisan'?'_Mode4':'')+'.TSL';
 }
 function tslPrefix(p,offsets){
-  const header=['1.08',p.count,p.width,p.height,1,-1,p.conversionMode==='quality'?'Video conversion - Quality':p.conversionMode==='halftone'?'Video conversion - Halftone':p.conversionMode==='paint'?'Video conversion - Closed Fill':p.conversionMode==='artisan'?'Video conversion - AA Artisan':'Video conversion',...(p.outputWidth?['# TASL_OUTPUT_SIZE '+p.outputWidth+' '+p.outputHeight]:[]),...(p.native16?['# PC98_FONT_16X16']:[]),...(p.conversionMode==='halftone'?['# TASL_HALFTONE_PROFILE 2001']:[]),...(isMode4Grid(p)?[p.conversionMode==='paint'?['# TASL_SHIFT_GRID 2',mode4Cell(p),p.shiftWidth??p.width*mode4Cell(p)/2,p.shiftHeight??p.height*mode4Cell(p)].join(' '):'# TASL_MODE4_CELL'+mode4Cell(p),'# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),...positionHeader(offsets,p.width*p.height),...(p.mode4Cell120?['# TASL_MODE4_CELL120','# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),'\f'].join('\r\n')+'\r\n';
+  const header=['1.08',p.count,p.width,p.height,1,-1,p.conversionMode==='quality'?'Video conversion - Quality':p.conversionMode==='halftone'?'Video conversion - Halftone':p.conversionMode==='shift'?'Video conversion - Level 6 Shift':p.conversionMode==='paint'?'Video conversion - Closed Fill':p.conversionMode==='artisan'?'Video conversion - AA Artisan':'Video conversion',...(p.outputWidth?['# TASL_OUTPUT_SIZE '+p.outputWidth+' '+p.outputHeight]:[]),...(p.native16?['# PC98_FONT_16X16']:[]),...(p.conversionMode==='halftone'?['# TASL_HALFTONE_PROFILE 2001']:[]),...(isMode4Grid(p)?[usesDotPalette(p.conversionMode)?['# TASL_SHIFT_GRID 2',mode4Cell(p),p.shiftWidth??p.width*mode4Cell(p)/2,p.shiftHeight??p.height*mode4Cell(p)].join(' '):'# TASL_MODE4_CELL'+mode4Cell(p),'# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),...positionHeader(offsets,p.width*p.height),...(p.mode4Cell120?['# TASL_MODE4_CELL120','# TASL_MODE4_TIMING '+p.fps+' '+p.sourceDuration]:[]),'\f'].join('\r\n')+'\r\n';
   const schedule=p.steps.map((s,i)=>(i+1)+' '+s.ticks+'\r\n').join('')+'0 0\r\n\f\r\n';
   return {header,schedule};
 }
@@ -186,8 +187,8 @@ export class TSLWriter {
  append(frame,offsets=null) {
   const lines=frame.split('\r\n');lines.pop();
   const quality=this.plan.conversionMode==='quality',halftone=this.plan.conversionMode==='halftone',artisan=this.plan.conversionMode==='artisan';
-  const paint=this.plan.conversionMode==='paint';
-  if(paint)validateShiftFrame(lines,this.plan.width,this.plan.height);
+  const dotPalette=usesDotPalette(this.plan.conversionMode);
+  if(dotPalette)validateShiftFrame(lines,this.plan.width,this.plan.height);
   else if(isMode4Grid(this.plan))validate60(lines,this.plan.width,this.plan.height);
   else if(this.plan.mode4Cell120)validateGridFrame(lines,this.plan.width,this.plan.height);
   else if(lines.length!==this.plan.height||lines.some(x=>quality?
@@ -198,10 +199,10 @@ export class TSLWriter {
    throw Error('画面データが不正です');
   if(this.frames>=MAX_FRAMES)throw Error(FRAME_LIMIT);
   if(this.frames>=this.plan.count)throw Error('画面数が多すぎます');
-  const part=paint?encodeShiftFrame(lines):isMode4Grid(this.plan)?encode60(lines):this.plan.mode4Cell120?encodeGridFrame(lines):artisan?encodeArtisanFrame(lines):quality?encodeQualityFrame(lines):halftone?encodeHalftoneFrame(lines):frame+'\f\r\n';this.size+=part.length;
+  const part=dotPalette?encodeShiftFrame(lines):isMode4Grid(this.plan)?encode60(lines):this.plan.mode4Cell120?encodeGridFrame(lines):artisan?encodeArtisanFrame(lines):quality?encodeQualityFrame(lines):halftone?encodeHalftoneFrame(lines):frame+'\f\r\n';this.size+=part.length;
   if(this.size>MAX_OUTPUT_BYTES)throw Error(BYTE_LIMIT);
   if(isMode4Grid(this.plan)){
-   const positions=offsets?(paint?validateShiftOffsets:validateOffsets)(lines,this.plan.width,this.plan.height,offsets,mode4Cell(this.plan)):null;
+   const positions=offsets?(dotPalette?validateShiftOffsets:validateOffsets)(lines,this.plan.width,this.plan.height,offsets,mode4Cell(this.plan)):null;
    this.offsets.push(positions);if(positions)part.mode4Offsets=positions;
   }
   this.batch.push(part);this.frames++;
@@ -216,7 +217,7 @@ export class TSLWriter {
   if(this.frames+chunk.count>this.plan.count)
    throw Error('途中保存データが出力上限を超えています');
   if(isMode4Grid(this.plan)){
-   if(this.plan.conversionMode==='paint'&&(!chunk.mode4Offsets||chunk.mode4Offsets.some(x=>!x)))throw Error('モード5の途中保存に文字位置がありません');
+   if(usesDotPalette(this.plan.conversionMode)&&(!chunk.mode4Offsets||chunk.mode4Offsets.some(x=>!x)))throw Error('途中保存に文字位置がありません');
    if(chunk.mode4Offsets&&(!Array.isArray(chunk.mode4Offsets)||chunk.mode4Offsets.length!==chunk.count||chunk.mode4Offsets.some(x=>x!==null&&(!(x instanceof Uint8Array)||x.length!==this.plan.width*this.plan.height))))throw Error('途中保存の文字位置が不正です');
    this.offsets.push(...(chunk.mode4Offsets??Array(chunk.count).fill(null)));
   }

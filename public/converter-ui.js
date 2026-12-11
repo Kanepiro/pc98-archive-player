@@ -1,4 +1,6 @@
-import {paintGrid,paintEngine,isContourMode} from './paint-format.js';
+import {shiftGrid,shiftSizes} from './tsl-shift-grid.js';
+import {shiftEngine} from './shift-state.js';
+import {paintGrid,paintEngine,isContourMode,usesDotPalette} from './paint-format.js';
 import {outputPreset,presetGrid} from './tsl-output-presets.js';
 import {mode4Grid,mode4Engine,mode4Cell,isMode4Grid} from './tsl-mode4.js';
 import {formatSeconds} from './tsl-time.js';
@@ -48,11 +50,16 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   }finally{v.removeAttribute('src');v.load();URL.revokeObjectURL(url);}
  }
  const contour=()=>isContourMode($('video-style').value);
- const gridForStyle=(w,h,cell)=>($('video-style').value==='paint'?paintGrid:mode4Grid)(w,h,cell);
- let mode4Size=$('video-mode4-size').value,paintSize=mode4Size;
+ const gridForStyle=(w,h,cell)=>($('video-style').value==='shift'?shiftGrid:$('video-style').value==='paint'?paintGrid:mode4Grid)(w,h,cell);
+ let mode4Size=$('video-mode4-size').value,paintSize=mode4Size,shiftSize='20';
  function updateCellSizes(){
   const field=$('video-mode4-size'),small=field.querySelector('option[value="20"]');
-  if($('video-style').value==='paint'){
+  const shift=$('video-style').value==='shift';
+  for(const item of [...field.options])if(item.dataset.shiftOnly&&!shift)item.remove();
+  if(shift&&!field.querySelector('[data-shift-only]'))for(const cell of shiftSizes.filter(n=>n>60)){
+   const option=new Option(cell+'×'+cell+'px',String(cell));option.dataset.shiftOnly='1';field.add(option);
+  }
+  if(shift||$('video-style').value==='paint'){
    if(!small)field.add(new Option('20×20px','20'));
   }else if(small){
    if(field.value==='20')field.value='60';
@@ -62,7 +69,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  const compatibleCheckpoint=job=>{
   const native16=job?.config?.['video-font-render']==='native16';
   const mode=job?.config?.['video-style'];
-  const version=mode==='paint'?paintEngine(Number(job?.config?.['video-mode4-size'])):mode==='artisan'?mode4Engine(Number(job?.config?.['video-mode4-size']??60)):mode==='quality'?(native16?8:7):mode==='halftone'?(native16?15:14):(native16?3:2);
+  const version=mode==='shift'?shiftEngine(Number(job?.config?.['video-mode4-size'])):mode==='paint'?paintEngine(Number(job?.config?.['video-mode4-size'])):mode==='artisan'?mode4Engine(Number(job?.config?.['video-mode4-size']??60)):mode==='quality'?(native16?8:7):mode==='halftone'?(native16?15:14):(native16?3:2);
   return mode!=='outline'&&job?.engineVersion===version+(!isContourMode(mode)&&job?.config?.['video-mode']==='pc98'?20:0);
  };
  function show(which){
@@ -229,7 +236,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     :mode==='pc98'
     ?'元動画から自動算出 · 全角'+Math.floor(result.plan.width/2)+'×'+result.plan.height+'文字相当（半角'+result.plan.width+'列）'
     :result.plan.width+' × '+result.plan.height+'文字')+
-    (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(result.plan.conversionMode==='paint'?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
+    (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(usesDotPalette(result.plan.conversionMode)?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
     ' · '+result.plan.count.toLocaleString()+'画面 · '+formatSeconds(result.plan.duration,'total')+' · '+(result.blob.size/1024/1024).toFixed(2)+' MB'+(result.plan.reduced?' · 長尺のためフレームレートを自動調整':'');
    if(directMP4&&mp4Requested){
     if(result.plan.duration>300)throw Error('音声付きMP4は300秒以内の動画に対応しています（TSLは保存可能）');
@@ -237,7 +244,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     const started=performance.now();
     const mp4=await exportTslInWorker({kind:'TSL',bytes},{
      signal:controller.signal,sourceAudioFile:file,
-     ...(result.plan.conversionMode==='paint'?{tslAppearance:{foreground:$('tsl-text-color').value,background:$('tsl-bg-color').value}}:{}),
+     ...(usesDotPalette(result.plan.conversionMode)?{tslAppearance:{foreground:$('tsl-text-color').value,background:$('tsl-bg-color').value}}:{}),
      onRetry:()=>{$('converter-status').textContent='高解像度のMP4書き出しが止まったためHDで再試行中…';},
      onStage:stage=>{$('converter-status').textContent=stage==='reading'?'TSLをMP4用に読み込み中…':
        stage==='audio-reading'?'元動画の音声を確認中…':
@@ -326,6 +333,10 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
   $('video-font-render').disabled=pc||artisan;
   $('video-font-px').disabled=pc||native16||artisan;
   $('video-fit').disabled=pc||(artisan&&!outputPreset(mode));
+  if($('video-style').value==='shift'){
+   $('layout-hint').textContent='モード6は試験的な文字アート変換機能です。変換に時間がかかる場合があります。今後、仕様や変換方式が変更される可能性があります。';
+   return;
+  }
   if($('video-style').value==='paint'){
    try{
     const g=selectedGrid();
@@ -364,10 +375,11 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
  };
  $('video-style').onchange=()=>{
   const size=$('video-mode4-size');
-  if(lastStyle==='paint')paintSize=size.value;
+  if(lastStyle==='shift')shiftSize=size.value;
+  else if(lastStyle==='paint')paintSize=size.value;
   else mode4Size=size.value;
   updateCellSizes();
-  size.value=$('video-style').value==='paint'?paintSize:mode4Size;
+  size.value=$('video-style').value==='shift'?shiftSize:$('video-style').value==='paint'?paintSize:mode4Size;
   if(contour()){
    if(!isContourMode(lastStyle))ordinaryPixelValue=$('video-font-px').value;
    if($('video-mode').value!=='pc98'){

@@ -1,0 +1,353 @@
+--- a/native-boost/bridge.py
++++ b/native-boost/bridge.py
+@@ -238,7 +238,7 @@
+ 
+ 
+ class Handler(BaseHTTPRequestHandler):
+-    server_version = "TASL-FullGPU-Boost/0.3.52"
++    server_version = "TASL-FullGPU-Boost/0.3.53"
+     protocol_version = "HTTP/1.1"
+     disable_nagle_algorithm = True
+ 
+@@ -353,7 +353,7 @@
+         if route == "/health":
+             return self.response(200, {
+                 "name": "TASL Native GPU PC Boost",
+-                "version": "0.3.52", "originalMode4": False,
++                "version": "0.3.53", "originalMode4": False,
+                 "mode4Engine": 6005, "mode4CellSize": 60, "mode4PaletteCount": 170,
+                 "nativeExact": bool(executable("mode4_score_exact")),
+                 "nativeGpu": GPU.probe(),
+@@ -403,6 +403,9 @@
+         if not self.allowed():
+             return self.response(403, {"error": "Origin denied"})
+         route = urlsplit(self.path).path
++        if route in ("/api/shift/match/cuda", "/api/shift/match/opencl"):
++            from shift_match import handle
++            return handle(self, route.rsplit("/", 1)[1])
+         if route == "/api/metrics/start":
+             return self.response(200, {"id": METRICS.start()})
+         if re.fullmatch(r"/api/metrics/[0-9a-f]{32}/finish", route):
+--- a/native-boost/grid120_launcher.cpp
++++ b/native-boost/grid120_launcher.cpp
+@@ -11,7 +11,7 @@
+  std::wstring cmd=L"\""+exe+L"\" \""+dir+L"\\python-source\\launch_grid120.py\"";
+  STARTUPINFOW si={};si.cb=sizeof(si);PROCESS_INFORMATION pi={};
+  if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi)){
+-  MessageBoxW(nullptr,L"Cannot start the bundled TASL runtime.",L"TASL Archive Player v0.3.52",MB_OK|MB_ICONERROR);return 1;
++  MessageBoxW(nullptr,L"Cannot start the bundled TASL runtime.",L"TASL Archive Player v0.3.53",MB_OK|MB_ICONERROR);return 1;
+  }
+  CloseHandle(pi.hThread);WaitForSingleObject(pi.hProcess,INFINITE);DWORD code=1;GetExitCodeProcess(pi.hProcess,&code);CloseHandle(pi.hProcess);return int(code);
+ }
+--- a/native-boost/mp4_native.py
++++ b/native-boost/mp4_native.py
+@@ -271,7 +271,7 @@
+     finally:
+         try:
+             if metrics is not None:
+-                report=metrics.finish(measurement,{"appVersion":"0.3.52","stage":"MP4","status":job.mp4_state,
++                report=metrics.finish(measurement,{"appVersion":"0.3.53","stage":"MP4","status":job.mp4_state,
+                 "totalMp4Seconds":time.perf_counter()-started,"encoder":job.mp4_encoder,"message":job.mp4_message,
+                 "attempts":getattr(job,"mp4_attempts",[]),"preparation":getattr(job,"mp4_preparation",{}),"plan":job.plan})
+                 job.output.with_suffix(".mp4-report.json").write_bytes(report.read_bytes())
+--- a/native-boost/public-version.rc
++++ b/native-boost/public-version.rc
+@@ -1,8 +1,8 @@
+ #include <windows.h>
+ 1 ICON "resources/TASL_public_icon.ico"
+ 1 VERSIONINFO
+-FILEVERSION 0,3,52,0
+-PRODUCTVERSION 0,3,52,0
++FILEVERSION 0,3,53,0
++PRODUCTVERSION 0,3,53,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+@@ -13,9 +13,9 @@
+   BLOCK "040904b0"
+   BEGIN
+    VALUE "FileDescription", "TASL Archive Player Boost"
+-   VALUE "FileVersion", "0.3.52"
++   VALUE "FileVersion", "0.3.53"
+    VALUE "ProductName", "TASL Archive Player Boost"
+-   VALUE "ProductVersion", "0.3.52"
++   VALUE "ProductVersion", "0.3.53"
+    VALUE "OriginalFilename", "TASL-PC-Boost.exe"
+   END
+  END
+--- a/public/app.js
++++ b/public/app.js
+@@ -17,7 +17,7 @@
+ const $=id=>document.getElementById(id),canvas=$('screen'),ctx=canvas.getContext('2d',{alpha:false});
+ let current=null,session=null,serial=0,loadSerial=0,frameRequest=0,installPrompt=null,swRegistration=null;
+ let exportController=null, exportDownloadUrl=null;
+-const events=[],metrics={version:'0.3.52',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
++const events=[],metrics={version:'0.3.53',kind:null,frames:0,seconds:0,underruns:0,gapSamples:0};
+ function log(type,detail={}){events.push({time:new Date().toISOString(),type,...detail});if(events.length>120)events.shift();}
+ function status(s){$('status').textContent=s;}
+ let seekStart=0;
+--- a/public/converter-ui.js
++++ b/public/converter-ui.js
+@@ -1,4 +1,6 @@
+-import {paintGrid,paintEngine,isContourMode} from './paint-format.js';
++import {shiftGrid,shiftSizes} from './tsl-shift-grid.js';
++import {shiftEngine} from './shift-state.js';
++import {paintGrid,paintEngine,isContourMode,usesDotPalette} from './paint-format.js';
+ import {outputPreset,presetGrid} from './tsl-output-presets.js';
+ import {mode4Grid,mode4Engine,mode4Cell,isMode4Grid} from './tsl-mode4.js';
+ import {formatSeconds} from './tsl-time.js';
+@@ -59,11 +61,16 @@
+  const mp4MetricsLink=document.createElement('a');mp4MetricsLink.hidden=true;mp4MetricsLink.textContent='MP4の処理時間・GPU使用状況を保存';
+  mp4MetricsLink.download='TASL-MP4-measurements.json';$('tsl-result').append(mp4MetricsLink);
+  const contour=()=>isContourMode($('video-style').value);
+- const gridForStyle=(w,h,cell)=>($('video-style').value==='paint'?paintGrid:mode4Grid)(w,h,cell);
+- let mode4Size=$('video-mode4-size').value,paintSize=mode4Size;
++ const gridForStyle=(w,h,cell)=>($('video-style').value==='shift'?shiftGrid:$('video-style').value==='paint'?paintGrid:mode4Grid)(w,h,cell);
++ let mode4Size=$('video-mode4-size').value,paintSize=mode4Size,shiftSize='20';
+  function updateCellSizes(){
+   const field=$('video-mode4-size'),small=field.querySelector('option[value="20"]');
+-  if($('video-style').value==='paint'){
++  const shift=$('video-style').value==='shift';
++  for(const item of [...field.options])if(item.dataset.shiftOnly&&!shift)item.remove();
++  if(shift&&!field.querySelector('[data-shift-only]'))for(const cell of shiftSizes.filter(n=>n>60)){
++   const option=new Option(cell+'×'+cell+'px',String(cell));option.dataset.shiftOnly='1';field.add(option);
++  }
++  if(shift||$('video-style').value==='paint'){
+    if(!small)field.add(new Option('20×20px','20'));
+   }else if(small){
+    if(field.value==='20')field.value='60';
+@@ -73,7 +80,7 @@
+  const compatibleCheckpoint=job=>{
+   const native16=job?.config?.['video-font-render']==='native16';
+   const mode=job?.config?.['video-style'];
+-  const version=mode==='paint'?paintEngine(Number(job?.config?.['video-mode4-size'])):mode==='artisan'?mode4Engine(Number(job?.config?.['video-mode4-size']??60)):mode==='quality'?(native16?48:47):mode==='halftone'?(native16?2055:2054):(native16?43:42);
++  const version=mode==='shift'?shiftEngine(Number(job?.config?.['video-mode4-size'])):mode==='paint'?paintEngine(Number(job?.config?.['video-mode4-size'])):mode==='artisan'?mode4Engine(Number(job?.config?.['video-mode4-size']??60)):mode==='quality'?(native16?48:47):mode==='halftone'?(native16?2055:2054):(native16?43:42);
+   return mode!=='outline'&&job?.engineVersion===version+(!isContourMode(mode)&&job?.config?.['video-mode']==='pc98'?20:0);
+  };
+  function show(which){
+@@ -245,7 +252,7 @@
+     :mode==='pc98'
+     ?'元動画から自動算出 · 全角'+Math.floor(result.plan.width/2)+'×'+result.plan.height+'文字相当（半角'+result.plan.width+'列）'
+     :result.plan.width+' × '+result.plan.height+'文字')+
+-    (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(result.plan.conversionMode==='paint'?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
++    (isMode4Grid(result.plan)?' · '+mode4Cell(result.plan)+'×'+mode4Cell(result.plan)+(usesDotPalette(result.plan.conversionMode)?'px・40文字':'px・170文字'):result.plan.native16?' · 全角16×16ドット（半角8×16）':' · 約'+Number($('video-font-px').value)+'px')+
+     ' · '+result.plan.count.toLocaleString()+'画面 · '+formatSeconds(result.plan.duration,'total')+' · '+(result.blob.size/1024/1024).toFixed(2)+' MB'+(result.plan.reduced?' · 長尺のためフレームレートを自動調整':'');
+    if(directMP4&&mp4Requested){
+     // ALWAYS encode the TSL returned by the ORIGINAL browser converter.
+@@ -277,7 +284,7 @@
+      const bytes=await result.blob.arrayBuffer();
+      const mp4=await exportTslInWorker({kind:'TSL',bytes},{
+       signal:controller.signal,sourceAudioFile:file,
+-     ...(result.plan.conversionMode==='paint'?{tslAppearance:{foreground:$('tsl-text-color').value,background:$('tsl-bg-color').value}}:{}),
++     ...(usesDotPalette(result.plan.conversionMode)?{tslAppearance:{foreground:$('tsl-text-color').value,background:$('tsl-bg-color').value}}:{}),
+       onRetry:()=>{$('converter-status').textContent='高解像度のMP4書き出しが止まったためHDで再試行中…';},
+       onStage:stage=>{$('converter-status').textContent=stage==='reading'?'TSLをMP4用に読み込み中…':
+         stage==='audio-reading'?'元動画の音声を確認中…':
+@@ -373,6 +380,10 @@
+   $('video-font-setting').classList.toggle('pc98-locked',pc);
+   $('video-font-setting').setAttribute('aria-disabled',String(pc));
+   $('video-fit').disabled=pc||(artisan&&!outputPreset(mode));
++  if($('video-style').value==='shift'){
++   $('layout-hint').textContent='モード6は試験的な文字アート変換機能です。変換に時間がかかる場合があります。今後、仕様や変換方式が変更される可能性があります。';
++   return;
++  }
+   if($('video-style').value==='paint'){
+    try{
+     const g=selectedGrid();
+@@ -416,10 +427,11 @@
+  };
+  $('video-style').onchange=()=>{
+   const size=$('video-mode4-size');
+-  if(lastStyle==='paint')paintSize=size.value;
++  if(lastStyle==='shift')shiftSize=size.value;
++  else if(lastStyle==='paint')paintSize=size.value;
+   else mode4Size=size.value;
+   updateCellSizes();
+-  size.value=$('video-style').value==='paint'?paintSize:mode4Size;
++  size.value=$('video-style').value==='shift'?shiftSize:$('video-style').value==='paint'?paintSize:mode4Size;
+   if(contour()){
+    if(!isContourMode(lastStyle))ordinaryPixelValue=$('video-font-px').value;
+    if($('video-mode').value!=='pc98'){
+--- a/public/index.html
++++ b/public/index.html
+@@ -1,7 +1,7 @@
+ <!doctype html>
+ <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101b22"><meta name="description" content="MAG画像、TSLテキストアニメ、M-MASLを一つのプレーヤーで。"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><title>TASL Archive Player — Windows ネイティブ版</title></head>
+ <body><main>
+-<header><div class="brand"><span class="brandmark">98</span><div><h1>TASL Archive Player</h1><p>Windows ネイティブ版 · v0.3.52 · モード5（輪郭と陰影）</p></div></div><button id="install" hidden>アプリを追加</button></header>
++<header><div class="brand"><span class="brandmark">98</span><div><h1>TASL Archive Player</h1><p>Windows ネイティブ版 · v0.3.53 · モード6（試験版）</p></div></div><button id="install" hidden>アプリを追加</button></header>
+ <nav class="tabs" role="tablist" aria-label="機能"><button id="tab-player" role="tab" aria-controls="panel-player" aria-selected="true">プレーヤー</button><button id="tab-converter" role="tab" aria-controls="panel-converter" aria-selected="false" tabindex="-1">動画 → TSL</button></nav>
+ <div id="panel-player" role="tabpanel" aria-labelledby="tab-player">
+ <section class="viewer" aria-label="再生画面"><div id="stage"><canvas id="screen" width="640" height="400" aria-label="作品の表示"></canvas><div id="empty"><span class="format">PC-98 ARCHIVE</span><h2>あの頃の作品を、<br>もう一度。</h2><p>端末に保存したファイルを開いてください</p><button class="primary" id="open-empty">ファイルを開く</button></div></div><div class="caption"><strong id="filename">ファイル未選択</strong><span id="kind">MAG / TSL / MMS</span></div></section>
+@@ -28,7 +28,7 @@
+ </div>
+ <details id="converter-options" open><summary>変換設定（任意）</summary>
+ <fieldset id="converter-settings"><div class="converter-options">
+-<label>変換方式<select id="video-style"><option value="legacy" selected>モード1：従来の濃淡変換</option><option value="halftone">モード2：丸だけの新聞網点（。ｏＯ◎）</option><option value="quality">モード3：高画質・ちらつき抑制</option><option value="artisan">モード4：3サイズ・170文字の字形照合</option><option value="paint">モード5（輪郭と陰影）</option></select></label>
++<label>変換方式<select id="video-style"><option value="legacy" selected>モード1：従来の濃淡変換</option><option value="halftone">モード2：丸だけの新聞網点（。ｏＯ◎）</option><option value="quality">モード3：高画質・ちらつき抑制</option><option value="artisan">モード4：3サイズ・170文字の字形照合</option><option value="paint">モード5（輪郭と陰影）</option><option value="shift">モード6（試験版）</option></select></label>
+ <label>出力サイズ・比率<select id="video-mode"><option value="portrait" selected>縦9:16（1080×1920）</option><option value="portrait-3x4">縦3:4（1080×1440）</option><option value="landscape">横16:9（1920×1080）</option><option value="landscape-4x3">横4:3（1440×1080）</option><option value="pc98">PC-98実寸（非推奨）</option></select></label>
+ <label>文字の描画<select id="video-font-render"><option value="legacy" selected>従来のpx指定</option><option value="native16">16×16ドット（PC-98実寸）</option></select></label>
+ <label id="video-font-setting">文字の大きさ（px）<input id="video-font-px" type="number" min="16" max="256" step="1" value="24" inputmode="numeric"><small class="muted">従来どおり16〜256pxから指定。16×16ドット描画は上のメニューで選びます。標準24px</small></label>
+@@ -57,5 +57,5 @@
+ <p>入力は最大2 GiB、7,200秒、約830万画素です。TSLの読み込み・書き出しは10,000フレーム・256 MiBまでです。</p>
+ <p>途中経過は16画面ごとに端末に保存します。再開するときは同じ動画を選んでください。TSLに音声は含まれません。ブラウザーでのMP4書き出しは300秒以内です。</p></details>
+ </section>
+-<footer><p><a href="https://pc98-archive-player-seven.vercel.app/windows/">最新版・変更履歴</a></p><p>モード1〜4はWindowsネイティブGPUを優先します。文字変換はDirectCompute、対応する画像認識はDirectML。GPUが使えない工程はCPUへ切り替えます。WebGPUは使用しません。</p><p>選んだ作品は端末内で処理します。</p><div class="footer-actions"><button id="demo">動作確認データ</button><span id="offline"></span><button id="update" hidden>更新を適用</button></div><details><summary>使い方・確認状況</summary><p>ZIPを展開してTASL-PC-Boost.exeを起動してください。この操作画面と変換処理はPC内で動作します。</p><p>MAGは画像表示、TSLとMMSは再生・停止に対応。MMSの操作ボタンは押している間だけキー入力します。バックグラウンドに移ると再生を停止します。</p><p>Windowsネイティブ版 v0.3.52。Windows 10・GTX 1050 Tiでモード4の文字照合と描画を検証。MP4は対応環境でNVENCを使い、利用できない場合はCPUで圧縮します。Windows 11・DirectML・NVENCの動作は未確認です。MAGの特殊機種モード、MMSの外部シナリオ呼び出しは未対応です。</p><button id="diagnostics">診断ログを保存</button></details></footer>
+-</main><script type="module" src="/app.js?v=0.3.52"></script></body></html>
++<footer><p><a href="https://pc98-archive-player-seven.vercel.app/windows/">最新版・変更履歴</a></p><p>モード1〜4はWindowsネイティブGPUを優先します。文字変換はDirectCompute、対応する画像認識はDirectML。GPUが使えない工程はCPUへ切り替えます。WebGPUは使用しません。</p><p>選んだ作品は端末内で処理します。</p><div class="footer-actions"><button id="demo">動作確認データ</button><span id="offline"></span><button id="update" hidden>更新を適用</button></div><details><summary>使い方・確認状況</summary><p>ZIPを展開してTASL-PC-Boost.exeを起動してください。この操作画面と変換処理はPC内で動作します。</p><p>MAGは画像表示、TSLとMMSは再生・停止に対応。MMSの操作ボタンは押している間だけキー入力します。バックグラウンドに移ると再生を停止します。</p><p>Windowsネイティブ版 v0.3.53。Windows 10・GTX 1050 Tiでモード4の文字照合と描画を検証。MP4は対応環境でNVENCを使い、利用できない場合はCPUで圧縮します。Windows 11・DirectML・NVENCの動作は未確認です。MAGの特殊機種モード、MMSの外部シナリオ呼び出しは未対応です。</p><button id="diagnostics">診断ログを保存</button></details></footer>
++</main><script type="module" src="/app.js?v=0.3.53"></script></body></html>
+--- a/public/pc-boost.js
++++ b/public/pc-boost.js
+@@ -27,7 +27,7 @@
+  if(!health.nativeMp4||!health.ffmpeg||!health.ffprobe)
+   throw Error('PCネイティブMP4環境が見つかりません');
+  const metadata={
+-  ...(plan.conversionMode==='paint'?{paint:true,appearance}:{}),
++  ...(['paint','shift'].includes(plan.conversionMode)?{paint:true,appearance}:{}),
+   width:plan.width,height:plan.height,
+   count:plan.count,ticks:plan.totalTicks,
+   native16:plan.native16,fps:plan.fps,
+--- a/public/tsl-auto-preview-worker.js
++++ b/public/tsl-auto-preview-worker.js
+@@ -1,4 +1,4 @@
+-import {isContourMode} from './paint-format.js';
++import {isContourMode,usesDotPalette} from './paint-format.js';
+ import {shiftIds} from './tsl-shift-grid.js';
+ // Isolated auto-analysis worker: reuses the production converters without changing them.
+ import {rgbaToASCII} from './tsl-converter-core.js';
+@@ -21,7 +21,7 @@
+  const cell=config.mode4CellSize??60;
+  const w=width/2*12,h=height*12,ink=new Float32Array(w*h);
+  for(let y=0;y<height;y++)for(let x=0,chars=[...(rows[y]||'')];x<width/2;x++){
+-  const id=(mode==='paint'?shiftIds:glyphIds).get(chars[x]);if(id===undefined||(mode==='paint'&&id===39))continue;const at=y*width+x*2,dx=offsets?offsets[at]-60:0,dy=offsets?offsets[at+1]-60:0;
++  const id=(usesDotPalette(mode)?shiftIds:glyphIds).get(chars[x]);if(id===undefined||(usesDotPalette(mode)&&id===39))continue;const at=y*width+x*2,dx=offsets?offsets[at]-60:0,dy=offsets?offsets[at+1]-60:0;
+   if(cell===60){
+    for(let py=0;py<12;py++)for(let px=0;px<12;px++){
+     let sum=0;for(let yy=0;yy<5;yy++)for(let xx=0;xx<5;xx++){const sx=px*5+xx-dx,sy=py*5+yy-dy;if(sx>=0&&sy>=0&&sx<60&&sy<60)sum+=masks[id*3600+sy*60+sx]/255;}
+--- a/public/tsl-converter-worker.js
++++ b/public/tsl-converter-worker.js
+@@ -1,3 +1,4 @@
++import {SurfaceGPU} from './shift-native-gpu.js';
+ import {isContourMode} from './paint-format.js';
+ import {rgbaToASCII} from './tsl-converter-core.js';
+ import {QualityConverter} from './tsl-quality.js';
+@@ -16,7 +17,8 @@
+     quality.restore(d.state);
+     // PC Boost: real Windows DirectCompute D3D11, NOT WebGPU.
+     // Fall back to exact C++ CPU when the native GPU is unavailable.
+-    if(d.mode==='artisan')
++    if(d.mode==='shift')quality.enableAcceleration(new SurfaceGPU());
++    else if(d.mode==='artisan')
+      await quality.enableNativeGPU(d.width,d.height);
+     else if(d.mode!=='paint')await quality.enableNativeGPU(d.width,d.height);
+     if(d.mode==='artisan'&&d.exactNative&&d.legacyLayout){quality.fullGpuLayout=null;quality.nativeContour=null;}
+@@ -29,7 +31,7 @@
+   }
+   const pixels=new Uint8ClampedArray(d.pixels);
+   let frame,acceleration='CPU';
+-  if(['artisan','quality','paint'].includes(d.options.conversionMode)){
++  if(['artisan','quality','paint','shift'].includes(d.options.conversionMode)){
+    frame=await quality.convertAccelerated(pixels,d.width,d.height,d.options);
+    acceleration=quality.acceleration;
+   }else{
+--- a/public/video-to-tsl.js
++++ b/public/video-to-tsl.js
+@@ -1,3 +1,5 @@
++import {shiftGrid} from './tsl-shift-grid.js';
++import {shiftEngine,validateShiftState,shiftBrushCounts} from './shift-state.js';
+ import {paintGrid,paintEngine,validatePaintState,isContourMode} from './paint-format.js';
+ import {ensureTaslFont} from './tasl-font.js';
+ import {makePlan,fitRect,densityRamp,TSLWriter,optionsFor,pc98GridFromPixels,pc98SourceDrawRect} from './tsl-converter-core.js';
+@@ -57,7 +59,7 @@
+ }
+ export async function convertVideo(file,{signal,onProgress=()=>{},onCheckpointIssue=()=>{},checkpointConfig={},...input}={}) {
+  await ensureTaslFont();
+- check(signal);const taskStarted=performance.now();let options=optionsFor({...input,...(isContourMode(input.conversionMode)?{mode4CellSize:input.mode4CellSize??60,mode4Cell60:(input.mode4CellSize??60)===60}:{})});
++ check(signal);const taskStarted=performance.now();let options=optionsFor({...input,...(isContourMode(input.conversionMode)?{mode4CellSize:input.mode4CellSize??(input.conversionMode==='shift'?20:60),mode4Cell60:(input.mode4CellSize??(input.conversionMode==='shift'?20:60))===60}:{})});
+  const {fit='contain',positionX=.5,positionY=.5,sourceGrid=false}=input;
+  if(!['contain','cover'].includes(fit)||![positionX,positionY].every(x=>Number.isFinite(x)&&x>=0&&x<=1))throw Error('切り抜き設定が不正です');
+  if(!file||file.size===0)throw Error('空のファイルです');
+@@ -83,13 +85,13 @@
+   if(video.videoWidth*video.videoHeight>3840*2160)throw Error('動画の解像度は4K（約830万画素）以下にしてください');
+   // Source-resolution PC-98 mode always derives the grid from actual decoded
+   // video metadata, never a size preset or a stale UI value.
+-  const paint=options.conversionMode==='paint';
++  const paint=options.conversionMode==='paint',shift=options.conversionMode==='shift';
+   if(paint){
+    options=optionsFor({...options,...paintGrid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
+    const {PaintSource}=await import('./paint-source.js');
+    paintSource=new PaintSource(signal??new AbortController().signal,(stage,done,total)=>onProgress({phase:'loading',done,total}));
+    await paintSource.preparePaintSource(file);
+-  }else if(options.conversionMode==='artisan')options=optionsFor({...options,...mode4Grid(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
++  }else if(shift||options.conversionMode==='artisan')options=optionsFor({...options,...(shift?shiftGrid:mode4Grid)(options.outputWidth||video.videoWidth,options.outputHeight||video.videoHeight,mode4Cell(options))});
+   else if(sourceGrid){
+    const native=pc98GridFromPixels(video.videoWidth,video.videoHeight);
+    options=optionsFor({...options,width:native.width,height:native.height,native16:true});
+@@ -99,9 +101,10 @@
+    ?(plan.width*plan.height<=3000?10:6):options.conversionMode==='quality'?6:4;
+   canvas.width=isMode4Grid(options)?plan.width*mode4Cell(options)/2:plan.width*sample;canvas.height=isMode4Grid(options)?plan.height*mode4Cell(options):plan.height*sample;
+   const ctx=canvas.getContext('2d',{willReadFrequently:true,alpha:false});
+-  const rect=isMode4Grid(options)&&options.outputWidth?fitRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,1,fit,positionX,positionY):isMode4Grid(options)?{x:Math.floor((canvas.width-video.videoWidth)/2),y:Math.floor((canvas.height-video.videoHeight)/2),width:video.videoWidth,height:video.videoHeight}:sourceGrid?
++  const rect=isMode4Grid(options)&&options.outputWidth?fitRect(video.videoWidth,video.videoHeight,options.shiftWidth??canvas.width,options.shiftHeight??canvas.height,1,fit,positionX,positionY):isMode4Grid(options)?{x:Math.floor((canvas.width-video.videoWidth)/2),y:Math.floor((canvas.height-video.videoHeight)/2),width:video.videoWidth,height:video.videoHeight}:sourceGrid?
+    pc98SourceDrawRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,positionX,positionY):
+    fitRect(video.videoWidth,video.videoHeight,canvas.width,canvas.height,.5,fit,positionX,positionY);
++  if(shift&&options.outputWidth){rect.x+=Math.floor((canvas.width-options.shiftWidth)/2);rect.y+=Math.floor((canvas.height-options.shiftHeight)/2);}
+   if(paint&&(rect.width>video.videoWidth||rect.height>video.videoHeight))ctx.imageSmoothingQuality='high';
+   const ramp=options.conversionMode==='legacy'?calibrateRamp():undefined;
+   let writer=new TSLWriter(plan),checkpoint=null,checkpointEnabled=true,resumeStart=0,saved=0,resumeState=null;
+@@ -109,21 +112,25 @@
+   // The video itself is deliberately NOT persisted.
+   try{
+    const identity=fileIdentity(file);
+-   const baseEngineVersion=paint?paintEngine(mode4Cell(options)):options.conversionMode==='artisan'?mode4Engine(mode4Cell(options)):options.conversionMode==='quality'?(options.native16?48:47):options.conversionMode==='halftone'?(options.native16?2055:2054):(options.native16?43:42);
++   const baseEngineVersion=shift?shiftEngine(mode4Cell(options)):paint?paintEngine(mode4Cell(options)):options.conversionMode==='artisan'?mode4Engine(mode4Cell(options)):options.conversionMode==='quality'?(options.native16?48:47):options.conversionMode==='halftone'?(options.native16?2055:2054):(options.native16?43:42);
+    const engineVersion=baseEngineVersion+(!isMode4Grid(options)&&sourceGrid?20:0);
+    const signature=JSON.stringify([engineVersion,identity,await fingerprint(file),
+     [options.mode4ScoreLimit,options.mode4BlurSigma,options.mode4EdgeHigh,options.mode4EdgeLow,options.mode4MinEdge,options.width,options.height,options.fps,options.brightness,options.contrast,options.gamma,options.edge,options.conversionMode,options.native16,sourceGrid,fit,positionX,positionY,...(options.outputWidth?[options.outputWidth,options.outputHeight]:[])],
+     [video.videoWidth,video.videoHeight,video.duration,plan.count],!!input.exactNative,!!input.legacyLayout]);
+-   const previous=await readCheckpoint(signature,paint);
++   const previous=await readCheckpoint(signature,shift?'shift':paint);
+    if(previous){
+     try{
++     if(shift&&previous.job.done){
++      if(previous.job.engineVersion!==baseEngineVersion)throw Error('モード6の保存形式が異なります');
++      validateShiftState(previous.qualityState,mode4Cell(options),plan.width/2,plan.height,shiftBrushCounts[mode4Cell(options)]);
++     }
+      if(paint&&previous.job.done){
+       validatePaintState(previous.qualityState,mode4Cell(options),plan.width/2,plan.height);
+       if(previous.job.engineVersion!==baseEngineVersion)throw Error('モード5の保存形式が異なります');
+      }
+      for(const chunk of previous.chunks)writer.resumeChunk(chunk);
+      if(writer.frames!==previous.job.done)throw Error('途中データの画面数が一致しません');
+-     if(['quality','artisan','paint'].includes(options.conversionMode)&&writer.frames>0){
++     if(['quality','artisan','paint','shift'].includes(options.conversionMode)&&writer.frames>0){
+       if(!previous.qualityState)throw Error('文字の時間状態が保存されていません');
+       resumeState=previous.qualityState;
+      }
+@@ -175,7 +182,7 @@
+    frameReader=await paintSource.reader(plan.steps.slice(resumeStart).map(step=>step.time),{
+     pw:canvas.width,ph:canvas.height,rect,cell:mode4Cell(options),smoothing:ctx.imageSmoothingQuality
+    });
+-  }else if(options.conversionMode==='artisan'&&resumeStart<plan.count){
++  }else if((shift||options.conversionMode==='artisan')&&resumeStart<plan.count){
+    const {createVideoFrameReader}=await import('./video-frame-reader.js');
+    frameReader=await createVideoFrameReader(file,
+     plan.steps.slice(resumeStart).map(s=>s.time),{signal});
+@@ -251,7 +258,7 @@
+    if(ready.error)throw ready.error;
+    const {pixels,semantic,time,decodedSecond,decodeMs,decodeWaitMs,captureMs,visionMetric}=ready.value;
+    // This canvas has alpha:false, so its alpha channel is exactly 255.
+-   const converting=convertFrame(worker,pixels,plan.width,plan.height,{...options,...(paint?{paintLuma:ready.value.paintLuma,paintScene:ready.value.paintScene}:{}),ramp,sample,semantic,mode4Opaque:true},signal);
++   const converting=convertFrame(worker,pixels,plan.width,plan.height,{...options,...(paint?{paintLuma:ready.value.paintLuma,paintScene:ready.value.paintScene}:shift?{shiftScene:ready.value.paintScene}:{}),ramp,sample,semantic,mode4Opaque:true},signal);
+    captured=capturePipeline&&i+1<plan.count?prefetch(i+1):null;
+    const converted=await converting;
+    if(converted.perf)Object.assign(converted.perf,{decodeMs,decodeWaitMs,captureMs,capturePipeline});
+@@ -263,7 +270,7 @@
+    if(pending.length>=16||i===plan.count-1){
+     if(checkpointEnabled){
+      try{
+-      const state=['quality','artisan','paint'].includes(options.conversionMode)?await readQualityState(worker,signal):null;
++      const state=['quality','artisan','paint','shift'].includes(options.conversionMode)?await readQualityState(worker,signal):null;
+       await appendCheckpoint(checkpoint,startIndex,pending,state);
+       saved=i+1;
+      }catch(e){

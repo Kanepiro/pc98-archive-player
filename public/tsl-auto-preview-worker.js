@@ -1,4 +1,4 @@
-import {isContourMode} from './paint-format.js';
+import {isContourMode,usesDotPalette} from './paint-format.js';
 import {shiftIds} from './tsl-shift-grid.js';
 // Isolated auto-analysis worker: reuses the production converters without changing them.
 import {rgbaToASCII} from './tsl-converter-core.js';
@@ -21,7 +21,7 @@ function glyphImage(frame,offsets){
  const cell=config.mode4CellSize??60;
  const w=width/2*12,h=height*12,ink=new Float32Array(w*h);
  for(let y=0;y<height;y++)for(let x=0,chars=[...(rows[y]||'')];x<width/2;x++){
-  const id=(mode==='paint'?shiftIds:glyphIds).get(chars[x]);if(id===undefined||(mode==='paint'&&id===39))continue;const at=y*width+x*2,dx=offsets?offsets[at]-60:0,dy=offsets?offsets[at+1]-60:0;
+  const id=(usesDotPalette(mode)?shiftIds:glyphIds).get(chars[x]);if(id===undefined||(usesDotPalette(mode)&&id===39))continue;const at=y*width+x*2,dx=offsets?offsets[at]-60:0,dy=offsets?offsets[at+1]-60:0;
   if(cell===60){
    for(let py=0;py<12;py++)for(let px=0;px<12;px++){
     let sum=0;for(let yy=0;yy<5;yy++)for(let xx=0;xx<5;xx++){const sx=px*5+xx-dx,sy=py*5+yy-dy;if(sx>=0&&sy>=0&&sx<60&&sy<60)sum+=masks[id*3600+sy*60+sx]/255;}

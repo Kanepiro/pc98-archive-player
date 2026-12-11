@@ -13,10 +13,11 @@ const browser=await chromium.launch({executablePath:CHROME_PATH});
 const modes=['legacy','halftone','quality','artisan'];
 const supportsPaint=process.env.PAINT_PREVIOUS!=='1';
 if(supportsPaint)modes.push('paint');
+if(process.env.PAINT_SHIFT!=='0'&&supportsPaint)modes.push('shift');
 const results=[];
 try{
  const page=await browser.newPage({acceptDownloads:true});
- await page.goto(PLAYER_URL);
+ await page.goto(PLAYER_URL);await page.waitForFunction(()=>!!window.playerDiagnostics);
  await page.click('#tab-converter');
  const style=page.locator('#video-style'),size=page.locator('#video-mode4-size');
  assert.deepEqual(await style.locator('option').evaluateAll(options=>options.map(o=>o.value)),modes);
@@ -30,6 +31,7 @@ try{
  await page.setInputFiles('#video-file',PAINT_CLIP);
  await page.selectOption('#video-mode','pc98');
  await page.selectOption('#video-fps','10');
+ if(modes.includes('shift')){await style.selectOption('shift');assert.equal(await size.inputValue(),'20');}
  await page.click('#auto-tune');
  await page.waitForFunction(()=>/場面を解析 ·|適切な提案|自動解析できません/.test(document.querySelector('#auto-tune-status').textContent),null,{timeout:240000});
  const tone=await page.locator('#auto-tune-status').innerText();
@@ -54,11 +56,11 @@ try{
   const tracks=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_name,width,height,nb_frames,start_time,duration','-of','json',video])).streams;
   assert.equal(tracks[0].codec_name,'h264');assert.equal(tracks[1].codec_name,'aac');
   execFileSync('ffmpeg',['-v','error','-xerror','-i',video,'-f','null','-']);
-  if(mode==='paint'){
+  if(mode==='paint'||mode==='shift'){
    assert.equal(+tracks[0].nb_frames,parsed.frames.length);
    assert.deepEqual([tracks[0].width,tracks[0].height],[parsed.shiftWidth,parsed.shiftHeight]);
    assert.ok(Math.abs(+tracks[0].duration-parsed.duration)<.001);
-   await page.click('#preview-tsl');await page.click('#play');await page.waitForFunction(()=>window.playerDiagnostics.seconds>0);
+   await page.click('#preview-tsl');await page.click('#play');await page.waitForFunction(()=>window.playerDiagnostics.seconds>0);await page.click('#tab-converter');
   }
   results.push({mode,sha256:createHash('sha256').update(bytes).digest('hex'),frames:parsed.frames.length,tracks});
   await writeFile(join(PAINT_RESULTS,'results.json'),JSON.stringify({tone,results},null,2));

@@ -1,11 +1,11 @@
 import {paintGrid,isContourMode} from './paint-format.js';
-import {ensureShiftAtlas} from './tsl-shift-grid.js';
+import {ensureShiftAtlas,shiftGrid} from './tsl-shift-grid.js';
 // Bounded two-stage visibility analysis for public Windows and Web/PWA. No uploads, saved frames,
 // per-frame setting changes, or changes to ordinary conversion algorithms.
 import {fitRect,pc98SourceDrawRect,pc98GridFromPixels} from './tsl-converter-core.js';
 import {mode4Grid} from './tsl-mode4.js';
 import {AUTO_LIMITS,sampleSource,detectActiveBounds,frameStats,shortlist,selectScenes,chooseResult,neutralTone} from './tsl-auto-visibility.js';
-const MODES=new Set(['legacy','halftone','quality','artisan','paint']);
+const MODES=new Set(['legacy','halftone','quality','artisan','paint','shift']);
 const POSITIONS=[.08,.2,.32,.44,.56,.68,.8,.92];
 function aborted(signal){if(signal?.aborted)throw new DOMException('解析を中止しました','AbortError');}
 function waitVideoEvent(video,event,action,signal,timeout=25000){
@@ -51,10 +51,11 @@ export function suggestToneSettings(frames,{mode='halftone'}={}){
 export function analysisGeometry(vw,vh,input){
  const {mode,sourceGrid=false,fit='cover',positionX=.5,positionY=.5,outputWidth,outputHeight,mode4CellSize=60}=input;
  let {width,height}=input;
- if(isContourMode(mode))({width,height}=(mode==='paint'?paintGrid:mode4Grid)(outputWidth||vw,outputHeight||vh,mode4CellSize));
+ if(isContourMode(mode))({width,height}=(mode==='shift'?shiftGrid:mode==='paint'?paintGrid:mode4Grid)(outputWidth||vw,outputHeight||vh,mode4CellSize));
  else if(sourceGrid)({width,height}=pc98GridFromPixels(vw,vh));
  const sample=mode==='quality'?6:4,pw=isContourMode(mode)?width*mode4CellSize/2:width*sample,ph=isContourMode(mode)?height*mode4CellSize:height*sample;
- const rect=isContourMode(mode)&&outputWidth?fitRect(vw,vh,pw,ph,1,fit,positionX,positionY):isContourMode(mode)?{x:Math.floor((pw-vw)/2),y:Math.floor((ph-vh)/2),width:vw,height:vh}:sourceGrid?pc98SourceDrawRect(vw,vh,pw,ph,positionX,positionY):fitRect(vw,vh,pw,ph,.5,fit,positionX,positionY);
+ const rect=isContourMode(mode)&&outputWidth?fitRect(vw,vh,mode==='shift'?outputWidth:pw,mode==='shift'?outputHeight:ph,1,fit,positionX,positionY):isContourMode(mode)?{x:Math.floor((pw-vw)/2),y:Math.floor((ph-vh)/2),width:vw,height:vh}:sourceGrid?pc98SourceDrawRect(vw,vh,pw,ph,positionX,positionY):fitRect(vw,vh,pw,ph,.5,fit,positionX,positionY);
+ if(mode==='shift'&&outputWidth){rect.x+=Math.floor((pw-outputWidth)/2);rect.y+=Math.floor((ph-outputHeight)/2);}
  return {width,height,sample,pw,ph,rect};
 }
 export async function analyzeVideoTone(file,{
@@ -102,7 +103,7 @@ export async function analyzeVideoTone(file,{
   let atlas=null,masks=null,ramp;
   if(mode==='legacy'){const {calibrateRamp}=await import('./video-to-tsl.js');ramp=calibrateRamp();}
   if(mode==='quality'){const {makeGlyphAtlas}=await import('./tsl-quality.js');atlas=makeGlyphAtlas(sample);}
-  if(isContourMode(mode)){const {makeMode4Atlas,ensureMode4Atlas}=await import('./tsl-mode4.js');[atlas,masks]=await Promise.all([makeMode4Atlas(mode4CellSize,mode),mode==='paint'?ensureShiftAtlas(mode4CellSize):ensureMode4Atlas(mode4CellSize)]);}
+  if(isContourMode(mode)){const {makeMode4Atlas,ensureMode4Atlas}=await import('./tsl-mode4.js');[atlas,masks]=await Promise.all([makeMode4Atlas(mode4CellSize,mode),(mode==='paint'||mode==='shift')?ensureShiftAtlas(mode4CellSize):ensureMode4Atlas(mode4CellSize)]);}
   worker=new Worker(new URL('./tsl-auto-preview-worker.js',import.meta.url),{type:'module'});
   await request(worker,{type:'init',mode,mode4CellSize,width,height,sample,atlas,masks,cpuOnly,options:{ramp,edge,native16}},signal);
   const canvas=document.createElement('canvas');canvas.width=pw;canvas.height=ph;
