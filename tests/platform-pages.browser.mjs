@@ -19,7 +19,7 @@ try{
  assert.equal(identity.manifest.start_url,'/mobile/');assert.equal(identity.palette,272);
  await page.goto(base+'/windows/');assert.ok((await page.locator('header').innerText()).includes('Windows ネイティブ版 · v'));
  assert.equal(await page.locator('#video-file').count(),0);
- assert.ok((await page.locator('#windows-download').getAttribute('href')).endsWith('/releases/download/windows-v0.3.52/TASL-PC-Boost-v0.3.52-Windows-x64.zip'));
+ assert.ok((await page.locator('#windows-download').getAttribute('href')).endsWith('/releases/download/windows-v0.3.53/TASL-PC-Boost-v0.3.53-Windows-x64.zip'));
  await mkdir('verification/private/platform-split',{recursive:true});
  await page.screenshot({path:'verification/private/platform-split/windows-mobile-size.png',fullPage:true});
  await context.setOffline(true);

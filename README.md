@@ -1,15 +1,15 @@
-# TASL Archive Player Boost v0.3.53 公開前確認版
+# TASL Archive Player Boost v0.3.53
 
 「動画 → TSL」で「モード6（試験版）」を選びます。固定40文字で輪郭と陰影を描きます。セルサイズは20・30・40・60・80・100・120pxで、初期値は20pxです。モード6は試験的な文字アート変換機能です。変換に時間がかかる場合があります。今後、仕様や変換方式が変更される可能性があります。
 
-WindowsではCUDAまたはOpenCLで字形照合を行います。Web/PWAではWebGL2で輝度を取得し、CPUで字形を照合します。各工程にはCPUによる代替処理があります。以下の配布リンクは正式公開中の版です。
+WindowsではCUDAまたはOpenCLで字形照合を行います。Web/PWAではWebGL2で輝度を取得し、CPUで字形を照合します。各工程にはCPUによる代替処理があります。
 
 - [スマートフォン版を開く（Web/PWA）](https://pc98-archive-player-seven.vercel.app/mobile/)
-- [Windows x64版 v0.3.52をダウンロード（ZIP）](https://github.com/Kanepiro/pc98-archive-player/releases/download/windows-v0.3.52/TASL-PC-Boost-v0.3.52-Windows-x64.zip)
-- [正式リリース・SHA-256・ソース](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.52) ／ [更新履歴](CHANGELOG.md) ／ [検証結果](RELEASE-v0.3.52.md)
-- [旧版 v0.3.51](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.51)
+- [Windows x64版 v0.3.53をダウンロード（ZIP）](https://github.com/Kanepiro/pc98-archive-player/releases/download/windows-v0.3.53/TASL-PC-Boost-v0.3.53-Windows-x64.zip)
+- [正式リリース・SHA-256・ソース](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.53) ／ [更新履歴](CHANGELOG.md) ／ [検証結果](RELEASE-v0.3.53.md)
+- [旧版 v0.3.52](https://github.com/Kanepiro/pc98-archive-player/releases/tag/windows-v0.3.52)
 
-[v0.3.53 モード6の検証結果と実機確認範囲](RELEASE-v0.3.53.md)
+[モード6・公開版UIの検証結果と実機確認範囲](RELEASE-v0.3.53.md)
 
 MAG・TSL・MMSの再生、動画からTSL文字アニメーションへの変換、MP4出力に対応するフリーウェアです。素材は端末内で処理します。
 

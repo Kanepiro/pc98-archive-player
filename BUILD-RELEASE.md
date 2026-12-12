@@ -1,4 +1,4 @@
-# v0.3.53 公開前確認版のビルド
+# v0.3.53 公開版のビルド
 
 基準は windows-v0.3.52（29eaddb90c570836c589a6de2ec1ccb6d3225605）です。Node.js 22 と package-lock.json の依存関係を使用します。
 
