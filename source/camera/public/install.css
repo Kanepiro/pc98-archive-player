@@ -1,0 +1,49 @@
+#install[hidden], #install [hidden] { display: none }
+#install {
+  display: grid;
+  place-items: center;
+  grid-template: auto / minmax(0, 1fr);
+  min-height: 100svh;
+  height: auto;
+  padding: max(28px, env(safe-area-inset-top)) 22px max(28px, env(safe-area-inset-bottom));
+}
+.install-content { width: min(100%, 25rem); line-height: 1.65; overflow-wrap: anywhere }
+.install-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 30px }
+.install-brand img { border-radius: 13px }
+.install-brand h1 { font-size: 1.65rem }
+#install h2 { margin: 0 0 12px; line-height: 1.4; font-size: 1.55rem }
+#install p, .install-steps { margin: 0; font-size: 1.05rem }
+.install-steps { padding-inline-start: 1.65em }
+.install-steps li { padding-inline-start: .25em; margin-block: 10px }
+.install-steps li::marker { font-weight: 700; color: var(--accent) }
+.install-actions { display: grid; gap: 10px }
+.install-actions:has(> :not([hidden])) { margin-top: 20px }
+.install-actions > * {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid #606b59;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  font: inherit;
+  font-weight: 600;
+}
+#main-actions .install-primary {
+  min-height: 60px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--shell);
+  font-size: 1.2rem;
+}
+#install a:focus-visible, #install summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+#install #after-add, #install-status:not(:empty) { margin-top: 18px }
+#install #after-add, #menu-help { color: #d5decc }
+#menu-help { margin-top: 16px; border-top: 1px solid #41473e }
+#menu-help summary { cursor: pointer; padding: 12px 0; min-height: 48px }
+#manual-url { width: 100%; margin-top: 14px; padding: 10px; font: inherit }
+
+.guide-link{color:inherit;text-decoration:underline}

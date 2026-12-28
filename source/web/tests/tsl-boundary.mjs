@@ -1,0 +1,45 @@
+// Run with Node 22. Pass a new output directory for the large test files.
+import {TSLWriter,makePlan,MAX_OUTPUT_BYTES} from '../public/tsl-converter-core.js';
+import {parseTSLBytes} from '../public/tsl.js';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+const dir=process.argv[2];
+assert.ok(dir);
+await mkdir(dir,{recursive:true});
+const started=performance.now(),duration=96483/60,options={width:256,height:104,native16:true,fps:9999.9/duration};
+const plan=makePlan(duration,options),writer=new TSLWriter(plan);
+const frame=('#'.repeat(256)+'\r\n').repeat(104);
+for(let i=0;i<10000;i++)writer.append(frame);
+assert.throws(()=>writer.append(frame),/10,000/);
+const result=writer.finish();
+assert.equal(result.size,268435456);
+const bytes=new Uint8Array(await result.arrayBuffer());
+await writeFile(dir+'/exact.TSL',bytes);
+const elapsed=()=>Math.round(performance.now()-started);
+const writeMs=elapsed(),sha256=createHash('sha256').update(bytes).digest('hex');
+const parsed=parseTSLBytes(bytes);
+assert.equal(parsed.frames.length,10000);
+assert.equal(parsed.frames[9999],frame.trimEnd().replaceAll('\r',''));
+const readMs=elapsed()-writeMs;
+assert.throws(()=>makePlan(96484/60,{...options,fps:9999.9/(96484/60)}),/256 MiB/);
+assert.throws(()=>makePlan(1000.1,{fps:10}),/10,000/);
+const body=new Blob([bytes.subarray(bytes.length-1-26835*10000,bytes.length-1)]);
+for(const diff of [-1,1]){
+ const ticks=96483+diff;
+ const p=diff<0?makePlan(ticks/60,{...options,fps:9999.9/(ticks/60)}):{...plan,steps:plan.steps.map(x=>({...x}))};
+ if(diff>0)p.steps.find(x=>x.ticks===9).ticks=10;
+ const w=new TSLWriter(p);
+ w.resumeChunk({start:0,count:10000,blob:body});
+ if(diff>0)assert.throws(()=>w.finish(),/256 MiB/);
+ else assert.equal(w.finish().size,MAX_OUTPUT_BYTES-1);
+}
+const small=new TSLWriter(makePlan(999.9,{width:4,height:4,fps:10}));
+for(let i=0;i<9999;i++)small.append('####\r\n'.repeat(4));
+const near=new Uint8Array(await small.finish().arrayBuffer());
+assert.equal(parseTSLBytes(near).frames.length,9999);
+await writeFile(dir+'/9999.TSL',near);
+const overflow='1.08\r\n10001\r\n4\r\n4\r\n1\r\n-1\r\ntest\r\n\f\r\n1 1\r\n0 0\r\n\f\r\n'+('####\r\n'.repeat(4)+'\f\r\n').repeat(10001)+'\x1a';
+await writeFile(dir+'/10001.TSL',overflow);
+assert.throws(()=>parseTSLBytes(new TextEncoder().encode(overflow)),/10,000/);
+console.log(JSON.stringify({bytes:result.size,frames:parsed.frames.length,writeMs,readMs,sha256,minusOneByte:true,plusOneByteRejected:true,frames9999:true,frames10001Rejected:true}));

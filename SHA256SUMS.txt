@@ -1,0 +1,5 @@
+fd5be7a3cae5ee34529f03fd5e7a26810f2e982e843c6a6c40d3eaaf90ef0812  TASL-Camera-v0.3.54-rc1.zip
+8f118d8620b327b4be174a3db81f63ce67214efae9cae4801de7a350dcf2dec4  TASL-Web-PWA-v0.3.54-rc1.zip
+523d2f16ebbae51940e6d15b9e010eb6ce2546f56c76c49a8dbbafcffacb5bb7  TASL-Public-v0.3.54-rc1-source.zip
+07b79c71b2d33b604a8190162b11dbac70a2da3b94b25ba988383c075ff91cc8  TASL-Android-v0.3.54-rc1-TEST.apk
+ee7d9d359530e30cf1686ea900169ce99a29e5233a133dd596a9ca3db774e1f0  TASL-PC-Boost-v0.3.54-rc1-Windows-x64.zip

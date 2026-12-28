@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101310">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>TASL Camera</title>
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <script src="./entry.js"></script>
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="stylesheet" href="./camera.css">
+  <link rel="stylesheet" href="./install.css">
+</head>
+<body>
+  <main id="install" hidden>
+    <div class="install-content">
+      <div class="install-brand">
+        <img src="./icon-192.png" width="56" height="56" alt="">
+        <h1>TASL <span>Camera</span></h1>
+      </div>
+      <h2 id="install-title" tabindex="-1">ホーム画面に追加する</h2>
+      <p id="install-intro"></p>
+      <ol id="android-steps" class="install-steps" hidden>
+        <li>Chromeのアドレス欄の横にある <strong>︙</strong> を押します。</li>
+        <li><strong>「インストールしてショートカットを作成」</strong>を押します。「ホーム画面に追加」と出たら、そちらを押します。</li>
+        <li><strong>「インストール」</strong>を押します。</li>
+      </ol>
+      <ol id="ios-steps" class="install-steps" hidden>
+        <li>Safariの<strong>共有ボタン</strong>（四角に↑）を押します。見えないときは、アドレス欄のメニューで「共有」を押します。</li>
+        <li>一覧を下に動かして<strong>「ホーム画面に追加」</strong>を押します。</li>
+        <li>「Webアプリとして開く」があればオンにして、<strong>「追加」</strong>を押します。</li>
+      </ol>
+      <div class="install-actions" id="main-actions">
+        <button id="install-app" class="install-primary" type="button" hidden>インストール</button>
+        <a id="external-browser" class="install-primary" hidden></a>
+        <button id="copy-url" type="button">リンクをコピー</button>
+      </div>
+      <p id="after-add" hidden>追加したら、ホーム画面の「TASL Camera」を押してください。</p>
+      <details id="menu-help" hidden>
+        <summary>メニューが見つからないとき</summary>
+        <p id="android-menu-help" hidden>「アプリをインストール」があれば、それを押します。すでに追加した場合は、ホーム画面の「TASL Camera」を開いてください。</p>
+        <p id="ios-menu-help" hidden>「ホーム画面に追加」が見つからないときは、共有の一覧の一番下にある「アクションを編集」から追加できます。</p>
+        <div id="help-actions" class="install-actions"></div>
+      </details>
+      <input id="manual-url" type="text" aria-label="コピーするリンク" readonly hidden>
+      <p><a class="guide-link" href="./guide/index.html#camera" target="_blank" rel="noopener">撮り方・保存先と8種類の見本</a><br><small>0.3.54-rc1　試験版</small></p><p id="install-status" role="status"></p>
+    </div>
+  </main>
+  <template id="camera-screen">
+  <main id="camera">
+    <header><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><h1>TASL <span>Camera</span></h1></header>
+    <section class="finder" aria-label="カメラ映像">
+      <video id="live" autoplay muted playsinline disablepictureinpicture></video>
+      <div class="camera-notice">
+        <p id="camera-message" role="status"></p>
+        <div id="browser-help" hidden>
+          <a id="open-browser" hidden></a>
+          <p>開き直してもカメラが使えない場合は、このボタンでホーム画面への追加手順を確認できます。</p>
+        </div>
+      </div>
+      <div id="photo-progress" hidden>
+        <span id="progress-label" role="status"></span>
+        <progress max="4" aria-labelledby="progress-label"></progress>
+      </div>
+    </section>
+    <section class="controls" aria-label="撮影操作">
+      <p id="save-message" role="status" aria-live="polite"></p>
+      <div class="size">
+        <label for="size">文字サイズ</label><output id="size-value" for="size">24 <small>px</small></output>
+        <input id="size" type="range" min="16" max="256" step="1" value="24" aria-label="文字サイズ">
+      </div>
+      <div class="buttons">
+        <button type="button" id="photos" class="camera-tool" aria-label="保存した写真を見る">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.4"/><path d="m4 17 4.5-4.5 3 3 4.5-5 5 5.5"/></svg>
+        </button>
+        <button type="button" id="shutter" aria-label="撮影" data-capture-unavailable><span></span></button>
+        <button type="button" id="flip" class="camera-tool" aria-label="インカメラに切り替える" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15.9-4.8L21 9m0-5v5h-5M21 13a9 9 0 0 1-15.9 4.8L3 15m0 5v-5h5"/></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+  </template>
+  <noscript>TASL Cameraをホーム画面に追加してください。AndroidはChromeのメニューからインストールしてください。iPhoneはSafariの共有メニューで「ホーム画面に追加」を選び、「Webアプリとして開く」が表示されたらオンにしてください。追加したら、ホーム画面の「TASL Camera」を開いてください。</noscript>
+</body>
+</html>
