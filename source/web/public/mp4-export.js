@@ -1,3 +1,4 @@
+import {inspect,finishMp4} from './mp4-blob.js';
 import {ensureSmallAtlas} from './tsl-mode4-small.js';
 import {ensureShiftAtlas} from './tsl-shift-grid.js';
 import {ensureHalftoneAtlas} from './tsl-halftone-raster.js';
@@ -63,7 +64,7 @@ async function checkCodec(canvas, withAudio) {
     if (!(await canEncodeAudio('aac'))) throw Error('この端末ではAAC音声を書き出せません');
   }
 }
-async function newOutput(canvas, withAudio, audioMode='buffer') {
+async function newOutput(canvas, withAudio, audioMode='buffer',onEncodedPacket) {
   await checkCodec(canvas, withAudio && audioMode!=='copy');
   const output = new Output({format:new Mp4OutputFormat(), target:new BufferTarget()});
   const video = new CanvasSource(canvas, {codec:'avc',quality:new Quality('very-high'),keyFrameInterval:2});
@@ -71,7 +72,7 @@ async function newOutput(canvas, withAudio, audioMode='buffer') {
   let audio = null;
   if (withAudio) {
     audio = audioMode==='copy'?new EncodedAudioPacketSource('aac'):
-      audioMode==='sample'?new AudioSampleSource({codec:'aac',quality:new Quality('medium')}):
+      audioMode==='sample'?new AudioSampleSource({codec:'aac',quality:new Quality('medium'),onEncodedPacket}):
       new AudioBufferSource({codec:'aac',quality:new Quality('medium')});
     output.addAudioTrack(audio);
   }
@@ -120,21 +121,27 @@ async function exportTsl(current, signal, onProgress, onResolution, tslAppearanc
   if(data.halftoneProfile)await ensureHalftoneAtlas(data.native16);if(data.shiftProfile)await ensureShiftAtlas(data.mode4CellSize);else if(data.mode4CellSize===20)await ensureSmallAtlas(20);else if(isMode4Grid(data))await ensure60(mode4Cell(data));if(data.mode4Cell120)await ensureMode4Atlas();
   for(const frame of data.frames)assertTaslGlyphs(frame);
   if(data.duration>MAX_SECONDS)throw Error('この作品は300秒を超えるためMP4書き出しの対象外です');
-  let audioInput=null,audioTrack=null,audioMode=null;
+  let audioInput=null,audioTrack=null,audioMode=null,source=null,copy=false,delay=null;
   try {
     if(sourceAudioFile){
       onStage('audio-reading');
       audioInput=new Input({source:new BlobSource(sourceAudioFile),formats:ALL_FORMATS});
       if(!(await audioInput.canRead()))throw Error('元動画の音声を読み取れません');
       audioTrack=await audioInput.getPrimaryAudioTrack();
-      if(!audioTrack)throw Error('元動画に音声トラックがありません');
-      const codec=await audioTrack.getCodec();
-      // Fixed-output presets promise AAC-LC even when the input contains HE-AAC.
-      // Keep the existing copy policy for old TSL files and generation modes.
-      const aacLC=(await audioTrack.getCodecParameterString())==='mp4a.40.2';
-      audioMode=codec==='aac'&&aacLC?'copy':'sample';
-      if(audioMode==='sample'&&!(await audioTrack.canDecode()))
-        throw Error('元動画の音声コーデックをデコードできません');
+      if(audioTrack){
+        const vt=await audioInput.getPrimaryVideoTrack();
+        source=await inspect(sourceAudioFile,audioTrack.id,vt?.id);
+        const hasTable=!!source?.a;
+        if(!hasTable){
+          source={a:{start:Math.max(0,await audioTrack.getFirstTimestamp()),end:await audioTrack.computeDuration()}};
+          if(vt)source.v={start:Math.max(0,await vt.getFirstTimestamp()),end:await vt.computeDuration()};
+        }
+        const aacLC=(await audioTrack.getCodecParameterString())==='mp4a.40.2';
+        audioMode=await audioTrack.getCodec()==='aac'&&aacLC?'copy':'sample';
+        copy=hasTable&&audioMode==='copy';
+        if(audioMode==='sample'&&!(await audioTrack.canDecode()))
+          throw Error('元動画の音声コーデックをデコードできません');
+      }
     }
     const nativeWidth=data.shiftWidth??data.width*(data.mode4CellSize?data.mode4CellSize/2:data.mode4Cell120?60:data.native16?8:12),nativeHeight=data.shiftHeight??data.height*(data.mode4CellSize?data.mode4CellSize:data.mode4Cell120?120:data.native16?16:24);
     const near16x9=data.native16&&Math.abs(nativeWidth/nativeHeight/(16/9)-1)<.02;
@@ -150,7 +157,8 @@ async function exportTsl(current, signal, onProgress, onResolution, tslAppearanc
         ?new OffscreenCanvas(size.width,size.height):document.createElement('canvas');
       Object.assign(candidate,size);
       try{
-        ({output,video,audio}=await newOutput(candidate,!!audioTrack,audioMode));
+        ({output,video,audio}=await newOutput(candidate,!!audioTrack&&!copy,audioMode,
+          packet=>{if(delay===null)delay=Math.max(0,-packet.timestamp)}));
         canvas=candidate;break;
       }catch(e){lastError=e;}
     }
@@ -186,7 +194,7 @@ async function exportTsl(current, signal, onProgress, onResolution, tslAppearanc
       video.close();
     }
     async function audioPass(){
-      if(!audioTrack)return;
+      if(!audioTrack||copy)return;
       onStage('audio-encoding');
       let added=0;
       if(audioMode==='copy'){
@@ -194,10 +202,9 @@ async function exportTsl(current, signal, onProgress, onResolution, tslAppearanc
         const meta={decoderConfig:config??undefined};
         for await(const packet of sink.packets()){
           aborted(signal);
-          if(packet.timestamp>=data.duration)break;
-          // MP4 cannot represent negative sample timestamps. Skip an AAC encoder pre-roll packet.
-          if(packet.timestamp<0 || packet.timestamp+packet.duration<=0)continue;
-          await audio.add(packet,meta);
+          if(delay===null)delay=Math.max(0,source.a.start-packet.timestamp);
+          const shifted=packet.clone({timestamp:packet.timestamp-source.a.start});
+          await audio.add(shifted,meta);
           added++;
         }
       }else{
@@ -205,12 +212,14 @@ async function exportTsl(current, signal, onProgress, onResolution, tslAppearanc
         for await(const sample of sink.samples()){
           aborted(signal);
           try{
-            if(sample.timestamp>=data.duration)break;
-            const start=Math.max(0,Math.ceil(-sample.timestamp*sample.sampleRate));
-            const end=Math.min(sample.numberOfFrames,Math.floor((data.duration-sample.timestamp)*sample.sampleRate));
+            const start=Math.max(0,Math.round((source.a.start-sample.timestamp)*sample.sampleRate));
+            const end=Math.min(sample.numberOfFrames,Math.round((source.a.end-sample.timestamp)*sample.sampleRate));
             if(end<=start)continue;
             const clipped=(start||end!==sample.numberOfFrames)?sample.trim(start,end):sample;
-            try{await audio.add(clipped);added++;}finally{if(clipped!==sample)clipped.close();}
+            try{
+              clipped.setTimestamp(Math.max(0,clipped.timestamp-source.a.start));
+              await audio.add(clipped);added++;
+            }finally{if(clipped!==sample)clipped.close();}
           }finally{sample.close();}
         }
       }
@@ -222,7 +231,8 @@ async function exportTsl(current, signal, onProgress, onResolution, tslAppearanc
     await Promise.all([videoPass(),audioPass()]);
     aborted(signal);
     await output.finalize();
-    return result(output);
+    const encoded=result(output);
+    return source?await finishMp4(encoded,sourceAudioFile,source,copy,delay,signal):encoded;
   }finally{audioInput?.dispose();}
 }
 function mmsWorker(bytes) {

@@ -25,10 +25,10 @@ img{display:block;width:100%;height:auto;border-radius:10px;max-width:100%}figur
 <main id="top">
 <article>
 <header>
-<div class="mark"><span>TASL　／　公開版</span><span class="release">0.3.54-rc1　試験版</span></div>
+<div class="mark"><span>TASL　／　公開版</span><span class="release">v0.3.54-rc2　公開テスト版</span></div>
 <h1>使い方ガイド</h1>
 <p class="lede">動画を文字で描くなら、パソコンかスマホで「動画 → TSL」を開きます。写真を撮って文字アートにするなら、TASLカメラを使います。</p>
-<p class="note">このガイドは配布前の試験版用です。スマホ実機での動作は未確認です。まず短い動画や、撮り直せる写真で試してください。素材と変換結果は端末内で扱います。</p>
+<p class="note"><b>v0.3.54-rc2</b>　一部のMP4ファイルで音声の開始・終了位置がずれる不具合を修正しました。 スマホ実機での動作は未確認です。まず短い動画や、撮り直せる写真で試してください。素材と変換結果は端末内で扱います。</p>
 </header>
 <nav aria-label="目次"><a href="#start">端末を選ぶ</a><a href="#movie">Windows・Web</a><a href="#android">Androidアプリ</a><a href="#modes">8つのモード</a><a href="#camera">写真を撮る</a><a href="#help">困ったとき</a></nav>
 <section id="start">
@@ -62,7 +62,7 @@ img{display:block;width:100%;height:auto;border-radius:10px;max-width:100%}figur
 <section id="android"><h2>Androidで動画を選び、通知から戻る</h2>
 <aside class="warm"><strong>試験署名のAPKです。</strong><p>試験用に渡されたファイルだけを使います。一般配布用の署名とは異なります。端末での長時間動作や上書き更新はまだ確認できていません。</p></aside>
 <ol>
-<li><b>インストールする</b><br>「TASL-Android-v0.3.54-rc1-TEST.apk」を端末のファイルアプリから開きます。必要ならこのインストール元だけに許可を出し、終了後に戻します。更新には同じアプリID・署名の新しい版を使います。作業中の更新やアンインストールは避けてください。</li>
+<li><b>インストールする</b><br>「TASL-Android-v0.3.54-rc2-TEST.apk」を端末のファイルアプリから開きます。必要ならこのインストール元だけに許可を出し、終了後に戻します。更新には同じアプリID・署名の新しい版を使います。作業中の更新やアンインストールは避けてください。</li>
 <li><b>素材と保存先を決める</b><br>「TASL 動画変換 RC」を開き、「動画を選ぶ」で本体内の動画を1本選びます。「保存フォルダーを選ぶ」で本体の「Movies」などに自分用のサブフォルダーを作り、読み書きを許可します。</li>
 <li><b>設定して開始する</b><br>変換方式とfpsを選びます。初回はモード1・10 fps。元の縦横比を使い、文字は1〜3が24px相当、4が30px、5〜8が20pxです。必要なら「TSLと一緒にMP4を保存」を選び、「変換を開始」を押します。音声はAACに対応します。</li>
 <li><b>通知で確認する</b><br>通知を許可すると進捗や完了が表示されます。許可しなくてもアプリ内で確認できます。消灯中も処理を続ける設計です。通知を押すとアプリに戻れます。「一時停止」後は「続きから再開」を押します。「変換を取り消す」でその作業を終了します。</li>
@@ -74,7 +74,7 @@ img{display:block;width:100%;height:auto;border-radius:10px;max-width:100%}figur
 <footer><span>TASL　／　はじめ方と動画の保存</span><a href="#top">先頭へ戻る</a><span>01　/　02</span></footer>
 </article>
 <article id="modes">
-<header><div class="mark"><span>TASL　／　公開版</span><span class="release">0.3.54-rc1　試験版</span></div>
+<header><div class="mark"><span>TASL　／　公開版</span><span class="release">v0.3.54-rc2　公開テスト版</span></div>
 <h1>8つのモードの選び方</h1>
 <p class="lede">実写で明暗を残したいときは1、線を見せたいときは7、影も残したいときは8を試してみてください。同じ場面で比べると違いが分かります。</p></header>
 <figure><img class="sample" src="source.png" alt="同じ素材の元画像。鈴を着けた猫"><figcaption>このガイド用に描いた猫をカメラの変換処理に通しました。文字サイズ指定は24pxで、方式ごとに使えるサイズに調整されます。</figcaption></figure><div class="grid modes">

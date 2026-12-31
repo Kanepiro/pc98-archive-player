@@ -32,6 +32,7 @@ class Movie{
  }
  static void write(Job j,File dest)throws Exception{
   MediaExtractor ex=new MediaExtractor();MediaCodec codec=null;MediaMuxer mux=null;
+  int sourceId=-1;boolean withAudio=false,written=false;
   try(Render r=new Render(j)){
    ex.setDataSource(j.c,j.input,null);int track=audio(ex);
    int w=r.canvasBitmap.getWidth(),h=r.canvasBitmap.getHeight();int[] px=new int[w*h];
@@ -43,7 +44,15 @@ class Movie{
    codec.configure(fmt,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);codec.start();
    mux=new MediaMuxer(dest.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
    int audio=-1,video=-1;
-   if(track>=0){ex.selectTrack(track);audio=mux.addTrack(ex.getTrackFormat(track));}
+   if(track>=0){
+    withAudio=true;
+    ex.selectTrack(track);
+    MediaFormat sound=ex.getTrackFormat(track);
+    if(sound.containsKey(MediaFormat.KEY_TRACK_ID))sourceId=sound.getInteger(MediaFormat.KEY_TRACK_ID);
+    // MediaMuxer cannot accept negative presentation times. If the first
+    // packet is pre-roll, build the AAC track from the source table below.
+    if(ex.getSampleTime()>=0)audio=mux.addTrack(sound);
+   }
    MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();int sent=0,received=0;
    long last=SystemClock.elapsedRealtime();
    while(true){
@@ -70,14 +79,24 @@ class Movie{
    }
    if(received!=j.count)throw new IOException("MP4の画面数を確認できません。");
    info.set(0,0,j.duration*1000,MediaCodec.BUFFER_FLAG_END_OF_STREAM);mux.writeSampleData(video,ByteBuffer.allocateDirect(1),info);
-   if(track>=0){
+   if(audio>=0){
     ByteBuffer b=ByteBuffer.allocateDirect(1024*1024);
-    while(ex.getSampleTime()>=0&&ex.getSampleTime()<1000*j.duration){
+    while(ex.getSampleTime()>=0){
      j.s.check();b.clear();int size=ex.readSampleData(b,0);if(size<0)break;
-     info.set(0,size,ex.getSampleTime(),ex.getSampleFlags()&1);mux.writeSampleData(audio,b,info);ex.advance();
+     info.set(0,size,ex.getSampleTime(),ex.getSampleFlags()&1);mux.writeSampleData(audio,b,info);written=true;ex.advance();
     }
    }
    mux.stop();
   }finally{ex.release();if(codec!=null)codec.release();if(mux!=null)mux.release();}
+  if(withAudio){
+   j.s.check();
+   try(android.content.res.AssetFileDescriptor fd=j.resolver.openAssetFileDescriptor(j.input,"r")){
+    if(fd==null)throw new IOException("元音声を再読込できません。TSLは保存済みです。");
+    try(FileInputStream in=fd.createInputStream()){
+     AudioIndex.check(in.getChannel(),fd.getStartOffset(),fd.getLength(),dest,
+       sourceId,written,()->j.s.check());
+    }
+   }
+  }
  }
 }

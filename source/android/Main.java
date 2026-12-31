@@ -42,7 +42,7 @@ public class Main extends Activity {
   ScrollView scroll=new ScrollView(this);box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
   scroll.addView(box);scroll.setBackgroundColor(0xfff6faf9);insets(scroll);setContentView(scroll);
   title("TASL   /   動画を文字に",24).setTypeface(Typeface.DEFAULT_BOLD);
-  title("試験版  0.3.54-rc1　端末内で変換",14);
+  title("公開テスト版  v0.3.54-rc2　端末内で変換",14);
   input=button("1　動画を選ぶ",v->pick(false));
   out=button("2　保存フォルダーを選ぶ",v->pick(true));
   info=title("",14);title("3　変換方式",16);

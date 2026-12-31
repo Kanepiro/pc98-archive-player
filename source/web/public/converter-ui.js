@@ -275,7 +275,7 @@ export function setupConverter({openPreview,stopPlayback,isExporting,enterImmers
     const filename=file.name.replace(/\.(mp4|m4v|webm)$/i,'')+'_TASL_音声付き.mp4';
     const link=$('direct-mp4-download');link.href=directMp4Url;link.download=filename;link.hidden=false;
     const a=document.createElement('a');a.href=directMp4Url;a.download=filename;document.body.append(a);a.click();a.remove();
-    $('converter-status').textContent='音声付きMP4の保存準備が完了しました';
+    $('converter-status').textContent='MP4の保存準備が完了しました';
     $('converter-detail').textContent=filename+' · '+(mp4.size/1024/1024).toFixed(1)+' MB · '+formatSeconds((performance.now()-started)/1000)+'でMP4処理完了';
    }
   }catch(e){

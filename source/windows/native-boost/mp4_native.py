@@ -6,6 +6,7 @@ selected only after a real one-frame encoding probe, with libx264 failover.
 """
 from paint_render import grid_metadata
 from paint_mp4 import paint_command
+import audio_window
 import json
 import math
 from pathlib import Path
@@ -116,6 +117,8 @@ def _encode(job, executable, fps, native_width, native_height,
         cmd, render_args = paint_command(job, executable, fps, native_width, native_height, encoder_opts, target)
         raster = "40字アトラス CPU"
         _log(job, message=f"MP4変換中 · {codec} · 描画 {raster}")
+    # Both native commands (including paint) use the same audio policy.
+    audio_window.configure(cmd, job.audio_window)
     render_log = job.output.with_suffix(".render.log")
     renderer = encoder = None
     pipe_read = pipe_write = None
@@ -158,6 +161,7 @@ def _encode(job, executable, fps, native_width, native_height,
                 f"renderer={renderer_rc}, encoder={encoder_rc}")
         if not target.is_file() or target.stat().st_size < 1024:
             return False, "MP4ファイルの作成に失敗しました"
+        audio_window.finish(target, job.audio_window)
         return True, ""
     finally:
         for stream in (pipe_read, pipe_write):
@@ -218,7 +222,14 @@ def run_mp4(job, executable):
             job.mp4_total = total_frames
             job.mp4_width, job.mp4_height = out_width, out_height
         mp4 = job.output.with_suffix(".mp4")
-        if mp4.exists() and mp4.stat().st_size > 1024:
+        job.audio_window = audio_window.probe(job.source, executable("ffprobe"))
+        cached = mp4.exists() and mp4.stat().st_size > 1024
+        if cached:
+            try:
+                audio_window.validate(mp4, job.audio_window)
+            except Exception:
+                cached = False
+        if cached:
             _log(job, state="done", encoder="キャッシュ済み", message="完成済みMP4を再利用",
                  done=job.mp4_total)
             return
